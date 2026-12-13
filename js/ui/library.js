@@ -9,6 +9,7 @@ import { escapeHtml, formatDateFr, getSourceTintClass } from '../state.js';
 
 const uiState = {
   filter: 'all',       // 'all' | 'reading' | 'unread' | 'read'
+  source: 'all',
   search: '',
   pendingDeleteId: null
 };
@@ -35,16 +36,26 @@ export async function renderLibraryView(container, ctx) {
   const readCount = articles.filter((a) => a.status === 'read').length;
   const inProgressCount = articles.filter((a) => a.status === 'reading').length;
 
+  const uniqueSources = Array.from(
+    new Set(articles.map((a) => a.source).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b, 'fr'));
+  if (uiState.source !== 'all' && !uniqueSources.includes(uiState.source)) {
+    uiState.source = 'all';
+  }
+
   // Article vedette pour « Reprendre la lecture » (en cours prioritaire, sinon le plus récent)
   const featured =
     articles.find((a) => a.status === 'reading') ||
     articles[0] ||
     null;
 
-  // Appliquer les filtres et la recherche
+  // Appliquer les filtres (statut, journal et recherche)
   const q = uiState.search.trim().toLowerCase();
   const filtered = articles.filter((article) => {
     if (uiState.filter !== 'all' && article.status !== uiState.filter) {
+      return false;
+    }
+    if (uiState.source !== 'all' && article.source !== uiState.source) {
       return false;
     }
     if (q) {
@@ -227,15 +238,24 @@ export async function renderLibraryView(container, ctx) {
         `).join('')}
       </div>
 
-      <div class="search-input-wrap">
-        <input
-          type="search"
-          id="library-search-input"
-          class="input"
-          placeholder="Rechercher un titre ou un journal…"
-          value="${escapeHtml(uiState.search)}"
-          aria-label="Rechercher dans la bibliothèque"
-        >
+      <div style="display:flex; align-items:center; gap:8px; flex:1 1 360px; justify-content:flex-end; flex-wrap:wrap;">
+        <select id="library-source-select" class="select" style="width:auto; min-width:190px;" aria-label="Filtrer par journal">
+          <option value="all">Tous les journaux (${uniqueSources.length})</option>
+          ${uniqueSources.map((src) => `
+            <option value="${escapeHtml(src)}" ${uiState.source === src ? 'selected' : ''}>${escapeHtml(src)}</option>
+          `).join('')}
+        </select>
+
+        <div class="search-input-wrap" style="max-width:260px;">
+          <input
+            type="search"
+            id="library-search-input"
+            class="input"
+            placeholder="Rechercher un titre…"
+            value="${escapeHtml(uiState.search)}"
+            aria-label="Rechercher dans la bibliothèque"
+          >
+        </div>
       </div>
     </div>
 
@@ -300,6 +320,14 @@ export async function renderLibraryView(container, ctx) {
       renderLibraryView(container, ctx);
     }
   };
+
+  const sourceSelect = container.querySelector('#library-source-select');
+  if (sourceSelect) {
+    sourceSelect.onchange = (e) => {
+      uiState.source = e.target.value;
+      renderLibraryView(container, ctx);
+    };
+  }
 
   const searchInput = container.querySelector('#library-search-input');
   if (searchInput) {

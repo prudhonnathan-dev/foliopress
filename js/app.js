@@ -23,7 +23,7 @@ import { renderReaderView, unmountReaderView } from './ui/reader.js';
 import { renderSettingsView } from './ui/settings.js';
 import { renderVocabularyView, setVocabularyFilter } from './ui/vocabulary.js';
 
-const SEED_FLAG_KEY = 'foliopress_seeded_v1';
+const SEED_FLAG_KEY = 'foliopress_catalog_v2';
 
 const appState = {
   currentView: 'library',
@@ -232,27 +232,43 @@ async function openVocabulary(filter = { articleId: 'all' }) {
 }
 
 /**
- * Charge les articles d'exemple et les flux RSS publics uniquement au tout premier démarrage.
+ * Charge le catalogue d'articles, annotations et flux RSS de façon additive et non destructive
+ * (n'écrase jamais les articles déjà lus/modifiés par l'utilisateur).
  */
 async function seedInitialDataIfNeeded() {
   const alreadySeeded = localStorage.getItem(SEED_FLAG_KEY);
-  const [articles, feeds] = await Promise.all([getAllArticles(), getAllFeeds()]);
+  const [articles, annotations, feeds] = await Promise.all([
+    getAllArticles(),
+    getAllAnnotations(),
+    getAllFeeds()
+  ]);
 
-  if (!alreadySeeded && articles.length === 0) {
-    const samples = buildInitialSamples();
-    for (const art of samples.articles) await saveArticle(art);
-    for (const ann of samples.annotations) await saveAnnotation(ann);
-    for (const feed of samples.feeds) await saveFeed(feed);
-    localStorage.setItem(SEED_FLAG_KEY, '1');
+  if (alreadySeeded && articles.length > 0 && feeds.length > 0) {
     return;
   }
 
-  // Assurer que les flux RSS par défaut existent si la table feeds est vide au 1er lancement
-  if (!alreadySeeded && feeds.length === 0) {
-    const samples = buildInitialSamples();
-    for (const feed of samples.feeds) await saveFeed(feed);
-    localStorage.setItem(SEED_FLAG_KEY, '1');
+  const samples = buildInitialSamples();
+  const existingArticleIds = new Set(articles.map((a) => a.id));
+  const existingAnnIds = new Set(annotations.map((a) => a.id));
+  const existingFeedIds = new Set(feeds.map((f) => f.id));
+
+  for (const art of samples.articles) {
+    if (!existingArticleIds.has(art.id)) {
+      await saveArticle(art);
+    }
   }
+  for (const ann of samples.annotations) {
+    if (!existingAnnIds.has(ann.id)) {
+      await saveAnnotation(ann);
+    }
+  }
+  for (const feed of samples.feeds) {
+    if (!existingFeedIds.has(feed.id)) {
+      await saveFeed(feed);
+    }
+  }
+
+  localStorage.setItem(SEED_FLAG_KEY, '1');
 }
 
 /**
