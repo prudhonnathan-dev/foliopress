@@ -36,7 +36,7 @@ Aucun build Node/Vite n'est requis : le projet est en HTML5 / CSS3 / ES Modules 
 4. Après ~1 minute, l'application est en ligne en HTTPS sur :
    `https://<votre-utilisateur>.github.io/foliopress/`
 
-*(Optionnel — Flux RSS & Import d'URL)* : déployez [`cloudflare-worker/cors-proxy.js`](./cloudflare-worker/cors-proxy.js) sur Cloudflare Workers (plan gratuit) et collez l'URL `https://votre-worker.workers.dev/?url=` dans **Paramètres → Proxy CORS personnel**.
+*(Flux RSS & Import d'URL — déjà actif)* : le proxy CORS personnel [`cloudflare-worker/cors-proxy.js`](./cloudflare-worker/cors-proxy.js) est déployé sur `https://foliopress-cors-proxy.klebermeal.workers.dev/?url=` et pré-configuré dans **Paramètres → Proxy CORS personnel**.
 
 ---
 

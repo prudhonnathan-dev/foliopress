@@ -53,8 +53,8 @@ export const DEFAULT_SETTINGS = {
   openaiEndpoint: 'https://api.openai.com/v1/chat/completions',
   openaiModel: 'gpt-4o-mini',
 
-  // Proxy CORS personnel pour import URL & Flux RSS (ex. Cloudflare Worker)
-  corsProxyUrl: '',
+  // Proxy CORS personnel pré-configuré (Cloudflare Worker déployé)
+  corsProxyUrl: 'https://foliopress-cors-proxy.klebermeal.workers.dev/?url=',
 
   // Options d'export Anki mémorisées
   ankiMode: 'bold',             // 'bold' | 'cloze'
