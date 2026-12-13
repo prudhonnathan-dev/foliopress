@@ -1,0 +1,27 @@
+{
+  "name": "FolioPress — Lecteur de presse EN → FR pour E-Ink",
+  "short_name": "FolioPress",
+  "description": "Lecteur d'articles de presse anglophone annotable, sans distraction, avec pagination réelle et traduction contextuelle Anglais → Français conçu pour tablettes e-ink BOOX.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
+  "categories": ["books", "education", "news", "productivity"],
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

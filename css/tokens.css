@@ -1,0 +1,129 @@
+/* ==========================================================================
+   FolioPress — Design Tokens & Règles strictes E-Ink (BOOX Kaleido 3 + N&B)
+   Contraste maximal, zéro animation, zéro transition, zéro ombre, zéro dégradé.
+   ========================================================================== */
+
+:root {
+  /* Palette de base : contraste maximal e-ink */
+  --bg-page: #FFFFFF;
+  --bg-card: #FFFFFF;
+  --bg-subtle: #F7F5EF;
+  --bg-inverted: #000000;
+
+  --ink: #000000;
+  --ink-secondary: #1E1E1E;
+  --ink-inverted: #FFFFFF;
+
+  /* Bordures nettes e-ink */
+  --border-width: 1.5px;
+  --border-color: #000000;
+  --border-soft: #222222;
+  --border: 1.5px solid #000000;
+  --border-strong: 2px solid #000000;
+
+  /* Palette Kaleido 3 : pastels lumineux à fort contraste de lecture (texte #000000) */
+  --hl-vocab: #FFF3A3;       /* Vocabulaire général — Jaune beurre */
+  --hl-idiom: #CCE8FF;       /* Phrasal verb / Idiome — Bleu azur */
+  --hl-discourse: #D3F8D3;   /* Connecteur / Tournure journalistique — Vert menthe */
+  --hl-queued: #FFD6CC;      /* Expression mise en file hors-ligne — Corail doux */
+
+  /* Accents colorés Bento (inspirés de l'architecture modulaire, enrichis Kaleido 3) */
+  --tint-yellow: #FFF3A3;
+  --tint-blue: #CCE8FF;
+  --tint-green: #D3F8D3;
+  --tint-coral: #FFD6CC;
+  --tint-lavender: #E6D9FF;
+  --tint-peach: #FFE4C4;
+  --tint-mint-soft: #E9FBE9;
+  --tint-sky-soft: #EBF5FF;
+
+  /* Typographie UI & Lecture */
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Arial, sans-serif;
+  --font-reader: Georgia, 'Literata', 'Bookerly', 'Charter', 'Liberation Serif', 'Times New Roman', serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /* Réglages dynamiques de la vue lecture (mis à jour via JS) */
+  --reader-font-size: 21px;
+  --reader-line-height: 1.65;
+  --reader-margin-x: 48px;
+
+  /* Ergonomie tactile & stylet BOOX */
+  --tap-min: 48px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+
+  /* Hauteurs fixes de la vue lecture (garantissent zéro saut et zéro re-pagination) */
+  --reader-topbar-h: 60px;
+  --reader-dock-panel-h: 132px;
+  --reader-nav-h: 58px;
+}
+
+/* ==========================================================================
+   Mode Noir & Blanc Pur (commutable dans les paramètres et la barre rapide)
+   Supprime tout fond coloré et remplace les codes couleur par des motifs nets.
+   ========================================================================== */
+html[data-theme="bw"] {
+  --bg-subtle: #FFFFFF;
+  --hl-vocab: #FFFFFF;
+  --hl-idiom: #FFFFFF;
+  --hl-discourse: #FFFFFF;
+  --hl-queued: #FFFFFF;
+  --tint-yellow: #FFFFFF;
+  --tint-blue: #FFFFFF;
+  --tint-green: #FFFFFF;
+  --tint-coral: #FFFFFF;
+  --tint-lavender: #FFFFFF;
+  --tint-peach: #FFFFFF;
+  --tint-mint-soft: #FFFFFF;
+  --tint-sky-soft: #FFFFFF;
+}
+
+/* ==========================================================================
+   Règle absolue Zero-Flicker E-Ink
+   Aucune animation, transition, ombre portée, dégradé ou flou autorisés.
+   ========================================================================== */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  animation: none !important;
+  transition: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-page);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: var(--ink);
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+[hidden] {
+  display: none !important;
+}

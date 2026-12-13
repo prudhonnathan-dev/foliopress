@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="color">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#FFFFFF">
+  <meta name="description" content="Lecteur de presse anglophone annotable pour écrans e-ink BOOX avec pagination réelle et traduction contextuelle Anglais → Français.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>FolioPress — Presse EN → FR pour E-Ink</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/icon.svg">
+
+  <!-- CSS modulaire strictement Zero-Flicker -->
+  <link rel="stylesheet" href="./css/tokens.css">
+  <link rel="stylesheet" href="./css/layout.css">
+  <link rel="stylesheet" href="./css/reader.css">
+  <link rel="stylesheet" href="./css/views.css">
+  <link rel="stylesheet" href="./css/print.css" media="print">
+</head>
+<body>
+  <!-- Application principale (masquée à l'impression) -->
+  <div id="app" class="app-shell">
+    <!-- Barre de navigation globale (masquée automatiquement en mode Lecture) -->
+    <header id="app-header" class="app-header" role="banner">
+      <div class="app-header-inner">
+        <button type="button" id="brand-home-btn" class="brand-mark" aria-label="Retour à la bibliothèque FolioPress">
+          <span class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 28 28" width="26" height="26" fill="none">
+              <rect x="2" y="3" width="17" height="22" rx="3" stroke="currentColor" stroke-width="2.2"/>
+              <line x1="6" y1="9" x2="14" y2="9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+              <line x1="6" y1="14" x2="15" y2="14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <line x1="6" y1="19" x2="12" y2="19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <path d="M22.5 2 C22.5 6.2 23.6 7.3 27.5 7.3 C23.6 7.3 22.5 8.4 22.5 12.6 C22.5 8.4 21.4 7.3 17.5 7.3 C21.4 7.3 22.5 6.2 22.5 2 Z" fill="currentColor"/>
+            </svg>
+          </span>
+          <span class="brand-title">FolioPress</span>
+          <span class="brand-badge">EN → FR</span>
+        </button>
+
+        <nav class="main-nav" aria-label="Navigation principale">
+          <button type="button" class="nav-pill is-active" data-view="library" id="nav-library">
+            Bibliothèque
+          </button>
+          <button type="button" class="nav-pill" data-view="importer" id="nav-importer">
+            Importer
+          </button>
+          <button type="button" class="nav-pill" data-view="vocabulary" id="nav-vocabulary">
+            Vocabulaire <span id="nav-vocab-count" class="pill-counter">0</span>
+          </button>
+          <button type="button" class="nav-pill" data-view="settings" id="nav-settings">
+            Paramètres
+          </button>
+        </nav>
+
+        <div class="header-status-group">
+          <span id="network-pill" class="status-pill status-online" role="status" aria-live="polite">En ligne</span>
+          <button type="button" id="quick-theme-btn" class="btn btn-icon-pill" title="Basculer Couleur Kaleido 3 / Noir & Blanc pur" aria-label="Basculer le mode d'affichage couleur ou noir et blanc">
+            Couleur
+          </button>
+        </div>
+      </div>
+
+      <!-- Bandeau de file hors-ligne affiché uniquement si des éléments attendent d'être traduits -->
+      <div id="global-queue-banner" class="queue-banner" hidden>
+        <div class="queue-banner-inner">
+          <span id="global-queue-text" class="queue-banner-text">0 expression(s) en file d'attente hors-ligne.</span>
+          <div class="queue-banner-actions">
+            <button type="button" id="global-process-queue-btn" class="btn btn-primary btn-sm">
+              Traduire toute la file (0)
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Zone de statut globale sans animation (feedback utilisateur franc) -->
+    <div id="status-bar" class="status-bar" role="status" aria-live="polite" hidden>
+      <span id="status-bar-message"></span>
+      <button type="button" id="status-bar-close" class="btn btn-ghost btn-compact" aria-label="Fermer le message">×</button>
+    </div>
+
+    <!-- Conteneur des vues -->
+    <main id="app-main" class="app-main">
+      <!-- VUE 1 : BIBLIOTHÈQUE -->
+      <section id="view-library" class="view-section is-active" aria-label="Bibliothèque d'articles"></section>
+
+      <!-- VUE 2 : LECTEUR PAGINÉ (ZÉRO SCROLL) -->
+      <section id="view-reader" class="view-section view-reader" aria-label="Lecture d'article" hidden></section>
+
+      <!-- VUE 3 : IMPORTER (Texte, Fichier, URL & RSS) -->
+      <section id="view-importer" class="view-section" aria-label="Importer des articles anglophones" hidden></section>
+
+      <!-- VUE 4 : VOCABULAIRE & BILAN -->
+      <section id="view-vocabulary" class="view-section" aria-label="Vocabulaire et exports de révision" hidden></section>
+
+      <!-- VUE 5 : PARAMÈTRES -->
+      <section id="view-settings" class="view-section" aria-label="Paramètres de l'application" hidden></section>
+    </main>
+  </div>
+
+  <!-- Conteneur dédié à l'impression PDF native BOOX (visible uniquement en @media print) -->
+  <section id="print-sheet" class="print-sheet" aria-hidden="true"></section>
+
+  <!-- Point d'entrée ES6 modulaire -->
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
