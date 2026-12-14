@@ -66,10 +66,8 @@ export const DEFAULT_SETTINGS = {
   // Proxy CORS personnel pré-configuré (Cloudflare Worker déployé)
   corsProxyUrl: 'https://foliopress-cors-proxy.klebermeal.workers.dev/?url=',
 
-  // Options d'export Anki mémorisées
-  ankiMode: 'bold',             // 'bold' | 'cloze'
-  ankiUseCanonical: true,
-  ankiIncludeHeaders: true
+  // Repérage automatique des idiomes, phrasal verbs et tournures journalistiques dans les articles
+  showPressHints: true
 };
 
 /**

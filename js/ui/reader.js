@@ -1,9 +1,10 @@
 /**
- * FolioPress — Vue Lecture Paginée (Zéro Scroll), Mode Bilingue EN/FR & Tap-to-Select.
- * - Bascule instantanée EN | EN+FR (bilingue paragraphe par paragraphe) | FR (français intégral)
- * - Traductions d'article mises en cache dans IndexedDB pour relecture 100 % hors-ligne
- * - Tap 1 mot / 2e tap dans la même phrase pour étendre + bouton « Phrase FR » dans le bandeau
- * - Bandeau inférieur à hauteur constante sans rognage (portrait & paysage BOOX).
+ * FolioPress — Vue Lecture Paginée (Zéro Scroll), Mode Bilingue EN/FR,
+ * Détection automatique d'idiomes / phrasal verbs / tournures & Tap-to-Select.
+ * - Bascule instantanée EN | EN+FR | FR
+ * - Repère automatiquement les idiomes, phrasal verbs et tournures journalistiques dans tout article
+ * - Tap sur un repère -> sélectionne toute l'expression et affiche sa traduction idiomatique + catégorie
+ * - Changer Vocab. / Idiome / Tournure colore instantanément la sélection dans l'article + boutons ← / → pour étendre.
  */
 
 import {
@@ -16,6 +17,7 @@ import {
   saveQueueItem,
   updateArticleProgress
 } from '../db.js';
+import { detectPressExpressions } from '../idioms.js';
 import { findPageIndexForWord, paginateArticle, renderPageItemElement } from '../paginator.js';
 import {
   CATEGORIES,
@@ -56,8 +58,20 @@ export function unmountReaderView() {
 }
 
 /**
- * Monte la vue lecture pour un article donné (optionnellement directement en mode bilingue EN+FR).
+ * Construit un index rapide wordIndex -> sentenceIndex pour l'extension ← / → dans la même phrase.
  */
+function buildWordSentenceMap(article) {
+  const map = new Map();
+  for (const block of (article.blocks || [])) {
+    for (const tok of (block.tokens || [])) {
+      if (tok.kind === 'word') {
+        map.set(tok.wi, tok.si);
+      }
+    }
+  }
+  return map;
+}
+
 export async function renderReaderView(container, articleId, ctx, options = {}) {
   unmountReaderView();
 
@@ -75,6 +89,7 @@ export async function renderReaderView(container, articleId, ctx, options = {}) 
 
   const settings = loadSettings();
   const initialLangMode = options.langMode || 'en';
+  const suggestedExpressions = detectPressExpressions(article);
 
   activeSession = {
     container,
@@ -82,10 +97,13 @@ export async function renderReaderView(container, articleId, ctx, options = {}) 
     article,
     annotations,
     queueItems,
+    suggestedExpressions,
+    wordSentenceMap: buildWordSentenceMap(article),
     pages: [],
     currentPageIndex: 0,
     anchorWordIndex: article.lastWordIndex || 0,
-    langMode: initialLangMode, // 'en' | 'bilingual' | 'fr'
+    langMode: initialLangMode,
+    showPressHints: settings.showPressHints !== false,
     translatingArticle: false,
     articleTranslateStatus: '',
     typoOpen: false,
@@ -98,15 +116,11 @@ export async function renderReaderView(container, articleId, ctx, options = {}) 
   repaginateKeepingPosition(article.lastWordIndex || 0);
   bindGlobalReaderEvents();
 
-  // Si ouvert directement en mode bilingue / FR, lancer la traduction si nécessaire
   if (initialLangMode !== 'en') {
     await ensureArticleFrenchTranslations();
   }
 }
 
-/**
- * Construit la structure fixe de la vue lecture (topbar avec sélecteur EN|EN+FR|FR, scène, dock).
- */
 function buildReaderShell() {
   const { container, article, annotations, langMode } = activeSession;
   const tint = getSourceTintClass(article.source);
@@ -209,7 +223,6 @@ function buildReaderShell() {
       return;
     }
 
-    // Tap zone libre gauche/droite pour tourner les pages
     const rect = pageEl.getBoundingClientRect();
     const relX = (event.clientX - rect.left) / Math.max(1, rect.width);
     if (relX < 0.28) {
@@ -220,9 +233,6 @@ function buildReaderShell() {
   };
 }
 
-/**
- * Met à jour l'état visuel du sélecteur EN | EN+FR | FR.
- */
 function updateLangSwitchButtons() {
   if (!activeSession) return;
   activeSession.container.querySelectorAll('[data-lang-mode]').forEach((btn) => {
@@ -231,9 +241,6 @@ function updateLangSwitchButtons() {
   });
 }
 
-/**
- * Bascule entre Anglais original, Bilingue EN+FR et Français intégral.
- */
 async function switchLangMode(nextMode) {
   if (!activeSession || activeSession.translatingArticle) return;
   if (activeSession.langMode === nextMode) return;
@@ -247,7 +254,6 @@ async function switchLangMode(nextMode) {
     return;
   }
 
-  // Vérifier si toutes les traductions françaises de l'article sont déjà en cache
   const blocks = activeSession.article.blocks || [];
   const existingMap = activeSession.article.translationsFr || {};
   const hasAll = blocks.every((b) => Boolean(existingMap[b.blockIndex]));
@@ -260,9 +266,6 @@ async function switchLangMode(nextMode) {
   await ensureArticleFrenchTranslations();
 }
 
-/**
- * Traduit tous les paragraphes manquants de l'article en français et les sauvegarde dans IndexedDB.
- */
 async function ensureArticleFrenchTranslations() {
   if (!activeSession || activeSession.translatingArticle) return;
 
@@ -331,7 +334,6 @@ async function ensureArticleFrenchTranslations() {
     if (!activeSession) return;
     activeSession.translatingArticle = false;
     activeSession.articleTranslateStatus = err.message || 'Traduction française indisponible hors-ligne.';
-    // Revenir à EN si aucune traduction n'est disponible
     if (Object.keys(existingMap).length === 0) {
       activeSession.langMode = 'en';
     }
@@ -343,6 +345,12 @@ async function ensureArticleFrenchTranslations() {
 async function handleEndCardAction(action) {
   if (!activeSession) return;
   const { article, ctx } = activeSession;
+
+  if (action === 'open-flashcards') {
+    await updateArticleProgress(article.id, { status: 'read', progressPct: 100 });
+    ctx.openFlashcards({ articleId: article.id });
+    return;
+  }
 
   if (action === 'open-summary') {
     await updateArticleProgress(article.id, { status: 'read', progressPct: 100 });
@@ -460,21 +468,31 @@ async function persistReadingProgress() {
   });
 }
 
+/**
+ * Applique instantanément :
+ * 1. Les repères automatiques d'idiomes et de tournures détectés dans l'article
+ * 2. Les surlignages sauvegardés (Vocabulaire, Idiome, Tournure) et en file d'attente
+ * 3. La sélection active colorée selon la catégorie courante (Vocab / Idiome / Tournure).
+ */
 function applyHighlightsAndSelection() {
   if (!activeSession) return;
   const pageEl = activeSession.container.querySelector('#reader-page');
   if (!pageEl) return;
 
-  const { annotations, queueItems, selection } = activeSession;
+  const { annotations, queueItems, suggestedExpressions, showPressHints, selection } = activeSession;
 
   pageEl.querySelectorAll('.w, .sep').forEach((el) => {
     el.classList.remove(
+      'hl-suggest-idiom', 'hl-suggest-discourse',
       'hl-vocab', 'hl-idiom', 'hl-discourse', 'hl-queued',
-      'hl-discourse-start', 'hl-discourse-end', 'is-selected'
+      'hl-discourse-start', 'hl-discourse-end',
+      'is-selected', 'is-selected-vocab', 'is-selected-idiom', 'is-selected-discourse',
+      'is-selected-start', 'is-selected-end'
     );
   });
 
-  const markRange = (start, end, className, isDiscourse = false) => {
+  const markRange = (start, end, classes, { startClass = '', endClass = '' } = {}) => {
+    const classList = Array.isArray(classes) ? classes : [classes];
     const blocks = pageEl.querySelectorAll('.reader-block');
     for (const block of blocks) {
       const children = Array.from(block.children);
@@ -483,31 +501,49 @@ function applyHighlightsAndSelection() {
         if (child.classList.contains('w')) {
           const wi = Number(child.dataset.wi);
           if (wi >= start && wi <= end) {
-            child.classList.add(className);
-            if (isDiscourse && wi === start) child.classList.add('hl-discourse-start');
-            if (isDiscourse && wi === end) child.classList.add('hl-discourse-end');
+            child.classList.add(...classList);
+            if (startClass && wi === start) child.classList.add(startClass);
+            if (endClass && wi === end) child.classList.add(endClass);
             inside = wi < end;
           } else {
             inside = false;
           }
         } else if (inside && child.classList.contains('sep')) {
-          child.classList.add(className);
+          child.classList.add(...classList);
         }
       }
     }
   };
 
+  // 1. Repères automatiques (idiomes / tournures détectés)
+  if (showPressHints && Array.isArray(suggestedExpressions)) {
+    for (const sug of suggestedExpressions) {
+      const cls = sug.category === 'discourse' ? 'hl-suggest-discourse' : 'hl-suggest-idiom';
+      markRange(sug.startWordIndex, sug.endWordIndex, cls);
+    }
+  }
+
+  // 2. Annotations sauvegardées (prioritaires sur les repères)
   for (const ann of annotations) {
     const cat = ann.category || 'vocab';
-    markRange(ann.startWordIndex, ann.endWordIndex, `hl-${cat}`, cat === 'discourse');
+    markRange(ann.startWordIndex, ann.endWordIndex, `hl-${cat}`, {
+      startClass: cat === 'discourse' ? 'hl-discourse-start' : '',
+      endClass: cat === 'discourse' ? 'hl-discourse-end' : ''
+    });
   }
 
+  // 3. File hors-ligne
   for (const q of queueItems) {
-    markRange(q.startWordIndex, q.endWordIndex, 'hl-queued', false);
+    markRange(q.startWordIndex, q.endWordIndex, 'hl-queued');
   }
 
+  // 4. Sélection active colorée selon la catégorie sélectionnée
   if (selection) {
-    markRange(selection.start, selection.end, 'is-selected', false);
+    const selCat = selection.category || 'vocab';
+    markRange(selection.start, selection.end, ['is-selected', `is-selected-${selCat}`], {
+      startClass: 'is-selected-start',
+      endClass: 'is-selected-end'
+    });
   }
 
   const vocabCountEl = activeSession.container.querySelector('#reader-vocab-count');
@@ -529,36 +565,24 @@ function findAnnotationContainingWord(wi) {
   ) || null;
 }
 
+function findSuggestedContainingWord(wi) {
+  if (!activeSession.showPressHints || !Array.isArray(activeSession.suggestedExpressions)) return null;
+  return activeSession.suggestedExpressions.find(
+    (sug) => wi >= sug.startWordIndex && wi <= sug.endWordIndex
+  ) || null;
+}
+
 function findMatchingQueueItem(start, end) {
   return activeSession.queueItems.find(
     (q) => q.startWordIndex === start && q.endWordIndex === end
   ) || null;
 }
 
-async function handleWordTap(wi, si) {
+/**
+ * Sélectionne une plage exacte [start..end] dans la phrase `si` et lance sa traduction contextuelle.
+ */
+async function selectRangeAndTranslate(start, end, anchor, si, forcedCategory = null) {
   if (!activeSession) return;
-  const prev = activeSession.selection;
-
-  let start = wi;
-  let end = wi;
-  let anchor = wi;
-
-  if (prev && prev.sentenceIndex === si) {
-    if (wi >= prev.start && wi <= prev.end) {
-      clearSelection();
-      return;
-    }
-    anchor = prev.anchor;
-    start = Math.min(anchor, wi);
-    end = Math.max(anchor, wi);
-  } else {
-    const existingSpan = findAnnotationContainingWord(wi);
-    if (existingSpan && existingSpan.sentenceIndex === si) {
-      start = existingSpan.startWordIndex;
-      end = existingSpan.endWordIndex;
-      anchor = wi;
-    }
-  }
 
   const expression = extractExpressionByRange(activeSession.article.blocks, start, end);
   const sentence = activeSession.article.sentences[si] || expression;
@@ -616,6 +640,10 @@ async function handleWordTap(wi, si) {
     return;
   }
 
+  // Par défaut, si multi-mots non reconnu ailleurs -> suggérer 'idiom', sinon catégorie choisie
+  const wordSpanCount = end - start + 1;
+  const initialCategory = forcedCategory || (wordSpanCount >= 2 ? 'idiom' : activeSession.defaultCategory);
+
   const reqId = ++activeSession.requestSeq;
   activeSession.selection = {
     start,
@@ -626,7 +654,7 @@ async function handleWordTap(wi, si) {
     sentence,
     sentenceFr: '',
     loadingSentenceFr: false,
-    category: activeSession.defaultCategory,
+    category: initialCategory,
     status: 'loading',
     savedId: null,
     queuedId: null,
@@ -653,9 +681,69 @@ async function handleWordTap(wi, si) {
   } else {
     activeSession.selection.status = 'ready';
     activeSession.selection.result = res;
+    // Si le lexique intégré a reconnu un idiome ou une tournure exacte, appliquer automatiquement sa catégorie
+    if (res.category && !forcedCategory) {
+      activeSession.selection.category = res.category;
+      applyHighlightsAndSelection();
+    }
   }
 
   renderDockPanel();
+}
+
+async function handleWordTap(wi, si) {
+  if (!activeSession) return;
+  const prev = activeSession.selection;
+
+  let start = wi;
+  let end = wi;
+  let anchor = wi;
+  let forcedCategory = null;
+
+  if (prev && prev.sentenceIndex === si) {
+    if (wi >= prev.start && wi <= prev.end) {
+      clearSelection();
+      return;
+    }
+    anchor = prev.anchor;
+    start = Math.min(anchor, wi);
+    end = Math.max(anchor, wi);
+  } else {
+    const existingSpan = findAnnotationContainingWord(wi);
+    if (existingSpan && existingSpan.sentenceIndex === si) {
+      start = existingSpan.startWordIndex;
+      end = existingSpan.endWordIndex;
+      anchor = wi;
+      forcedCategory = existingSpan.category || null;
+    } else {
+      // Si le mot tapé appartient à un idiome ou une tournure détectés, sélectionner l'expression complète !
+      const suggested = findSuggestedContainingWord(wi);
+      if (suggested && suggested.sentenceIndex === si) {
+        start = suggested.startWordIndex;
+        end = suggested.endWordIndex;
+        anchor = start;
+        forcedCategory = suggested.category;
+      }
+    }
+  }
+
+  await selectRangeAndTranslate(start, end, anchor, si, forcedCategory);
+}
+
+/**
+ * Étend la sélection active d'un mot vers la gauche ou la droite dans la même phrase
+ * (ultra pratique sur tablette tactile pour capturer n'importe quel idiome ou tournure).
+ */
+async function expandSelectionByOne(direction) {
+  if (!activeSession || !activeSession.selection) return;
+  const sel = activeSession.selection;
+  const nextWi = direction < 0 ? sel.start - 1 : sel.end + 1;
+  if (activeSession.wordSentenceMap.get(nextWi) !== sel.sentenceIndex) {
+    return;
+  }
+  const nextStart = direction < 0 ? nextWi : sel.start;
+  const nextEnd = direction > 0 ? nextWi : sel.end;
+  await selectRangeAndTranslate(nextStart, nextEnd, sel.anchor, sel.sentenceIndex, null);
 }
 
 function clearSelection() {
@@ -671,7 +759,7 @@ function renderDockPanel() {
   const panel = activeSession.container.querySelector('#dock-translation-panel');
   if (!panel) return;
 
-  const { selection, queueItems, translatingArticle, articleTranslateStatus, langMode } = activeSession;
+  const { selection, queueItems, translatingArticle, articleTranslateStatus, langMode, suggestedExpressions, showPressHints } = activeSession;
 
   if (translatingArticle) {
     panel.innerHTML = `
@@ -687,14 +775,17 @@ function renderDockPanel() {
 
   if (!selection) {
     const queueCount = queueItems.length;
+    const hintCount = showPressHints ? (suggestedExpressions?.length || 0) : 0;
     const modeHint = langMode === 'fr'
-      ? 'Mode Français intégral actif · Basculez sur « EN » ou « EN+FR » en haut pour annoter des mots anglais.'
-      : '1 tap sur un mot pour traduire · 2e tap dans la même phrase pour étendre · Bouton « EN+FR » en haut pour voir la traduction complète.';
+      ? 'Mode Français intégral · Basculez sur « EN » ou « EN+FR » en haut pour annoter et ajouter aux Flashcards.'
+      : (hintCount > 0
+          ? `${hintCount} idiomes & tournures soulignés dans cet article · 1 tap pour traduire et ajouter aux Flashcards · 2e tap pour étendre.`
+          : '1 tap sur un mot pour traduire · 2e tap dans la même phrase pour étendre (idiomes, tournures) · Bouton « EN+FR » en haut.');
 
     panel.innerHTML = `
       <div class="dock-idle">
         <div class="dock-idle-copy">
-          <div class="dock-idle-title">${articleTranslateStatus ? escapeHtml(articleTranslateStatus) : 'Traduction contextuelle Anglais → Français'}</div>
+          <div class="dock-idle-title">${articleTranslateStatus ? escapeHtml(articleTranslateStatus) : 'Traduction contextuelle EN → FR & Repères presse'}</div>
           <div class="dock-idle-hint">${escapeHtml(modeHint)}</div>
         </div>
         <div style="display:flex; gap:8px; flex-shrink:0; flex-wrap:wrap;">
@@ -705,7 +796,7 @@ function renderDockPanel() {
           ` : ''}
           ${langMode === 'en' ? `
             <button type="button" class="btn btn-accent-blue btn-sm" id="dock-quick-bilingual-btn">
-              Voir en bilingue EN+FR
+              Bilingue EN+FR
             </button>
           ` : ''}
         </div>
@@ -731,6 +822,9 @@ function renderDockPanel() {
   const showCanonical =
     res?.forme_canonique &&
     res.forme_canonique.toLowerCase() !== selection.expression.toLowerCase();
+
+  const canExpandLeft = activeSession.wordSentenceMap.get(selection.start - 1) === selection.sentenceIndex;
+  const canExpandRight = activeSession.wordSentenceMap.get(selection.end + 1) === selection.sentenceIndex;
 
   let translationLine = '';
   let nuanceLine = '';
@@ -778,7 +872,9 @@ function renderDockPanel() {
     <div class="dock-active">
       <div class="dock-result-col">
         <div class="dock-expr-row">
+          <button type="button" class="dock-expand-btn" id="dock-expand-left" title="Inclure le mot précédent" aria-label="Étendre la sélection à gauche" ${canExpandLeft ? '' : 'disabled'}>←</button>
           <span class="dock-expr">${escapeHtml(selection.expression)}</span>
+          <button type="button" class="dock-expand-btn" id="dock-expand-right" title="Inclure le mot suivant" aria-label="Étendre la sélection à droite" ${canExpandRight ? '' : 'disabled'}>→</button>
           ${showCanonical ? `<span class="dock-canonical">${escapeHtml(res.forme_canonique)}</span>` : ''}
           ${providerTag ? `<span class="dock-provider-tag">${escapeHtml(providerTag)}</span>` : ''}
         </div>
@@ -796,7 +892,7 @@ function renderDockPanel() {
               class="cat-btn ${selection.category === cat.id ? 'is-active' : ''}"
               data-cat="${cat.id}"
               title="${escapeHtml(cat.description)}"
-            >${escapeHtml(cat.shortLabel)}</button>
+            >${selection.category === cat.id ? '✓ ' : ''}${escapeHtml(cat.shortLabel)}</button>
           `).join('')}
         </div>
         <div class="dock-btn-row">
@@ -810,6 +906,14 @@ function renderDockPanel() {
     </div>
   `;
 
+  // Extension rapide d'un mot à gauche / à droite pour capturer facilement idiomes & tournures
+  const expLeft = panel.querySelector('#dock-expand-left');
+  if (expLeft) expLeft.onclick = () => expandSelectionByOne(-1);
+
+  const expRight = panel.querySelector('#dock-expand-right');
+  if (expRight) expRight.onclick = () => expandSelectionByOne(1);
+
+  // Changement de catégorie : met à jour la couleur dans l'article IMMEDIATEMENT + sauvegarde si déjà enregistrée
   panel.querySelectorAll('.cat-btn').forEach((btn) => {
     btn.onclick = async () => {
       const nextCat = btn.dataset.cat;
@@ -824,14 +928,13 @@ function renderDockPanel() {
             ...activeSession.annotations[idx],
             category: nextCat
           });
-          applyHighlightsAndSelection();
         }
       }
+      applyHighlightsAndSelection();
       renderDockPanel();
     };
   });
 
-  // Traduction en 1 clic de la phrase anglaise complète
   const sentenceFrBtn = panel.querySelector('#dock-sentence-fr-btn');
   if (sentenceFrBtn) {
     sentenceFrBtn.onclick = async () => {
@@ -873,7 +976,10 @@ function renderDockPanel() {
         startWordIndex: selection.start,
         endWordIndex: selection.end,
         sentenceIndex: selection.sentenceIndex,
-        category: selection.category
+        category: selection.category,
+        reviewBox: 0,
+        reviewCount: 0,
+        nextReviewAt: 0
       });
 
       activeSession.annotations.push(saved);
@@ -999,6 +1105,14 @@ function renderTypoDrawer() {
     </div>
 
     <div class="typo-row">
+      <span class="typo-label">Repères idiomes &amp; tournures</span>
+      <div class="typo-controls">
+        <button type="button" class="typo-seg-btn ${activeSession.showPressHints ? 'is-active' : ''}" data-press-hints="on">Actifs</button>
+        <button type="button" class="typo-seg-btn ${!activeSession.showPressHints ? 'is-active' : ''}" data-press-hints="off">Masqués</button>
+      </div>
+    </div>
+
+    <div class="typo-row">
       <span class="typo-label">Affichage E-Ink</span>
       <div class="typo-controls">
         <button type="button" class="typo-seg-btn ${settings.theme === 'color' ? 'is-active' : ''}" data-theme-mode="color">Kaleido 3</button>
@@ -1038,6 +1152,17 @@ function renderTypoDrawer() {
       saveSettings({ marginPreset: btn.dataset.marginPreset });
       renderTypoDrawer();
       repaginateKeepingPosition();
+    };
+  });
+
+  drawer.querySelectorAll('[data-press-hints]').forEach((btn) => {
+    btn.onclick = () => {
+      const enabled = btn.dataset.pressHints === 'on';
+      activeSession.showPressHints = enabled;
+      saveSettings({ showPressHints: enabled });
+      applyHighlightsAndSelection();
+      renderTypoDrawer();
+      renderDockPanel();
     };
   });
 

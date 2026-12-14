@@ -107,14 +107,17 @@ export function renderPageItemElement(item) {
     card.innerHTML = `
       <h2 class="reader-end-card-title">Fin de l’article</h2>
       <p class="reader-end-card-sub">
-        Vous avez atteint la dernière page. Consultez votre bilan contextuel ou exportez vos expressions vers Anki / PDF.
+        Vous avez atteint la dernière page. Révisez vos mots, idiomes et tournures en Flashcards ou consultez votre bilan.
       </p>
       <div class="reader-end-actions">
-        <button type="button" class="btn btn-primary" data-action="open-summary">
-          Voir le bilan &amp; exporter (<span data-end-vocab-count>${item.annotationCount ?? 0}</span>)
+        <button type="button" class="btn btn-primary" data-action="open-flashcards">
+          Réviser en Flashcards (<span data-end-vocab-count>${item.annotationCount ?? 0}</span>)
+        </button>
+        <button type="button" class="btn btn-accent-yellow" data-action="open-summary">
+          Voir le bilan &amp; PDF
         </button>
         <button type="button" class="btn" data-action="mark-read-back">
-          Marquer comme lu &amp; Retour
+          Marquer lu &amp; Retour
         </button>
       </div>
     `;

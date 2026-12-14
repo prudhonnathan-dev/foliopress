@@ -15,6 +15,7 @@ import {
   saveQueueItem,
   saveAnnotation
 } from './db.js';
+import { lookupPressExpression } from './idioms.js';
 import { createId } from './state.js';
 
 const PRESS_SYSTEM_PROMPT = [
@@ -346,6 +347,12 @@ export async function translateExpression({ expression, sentence, settings, skip
   const cleanSentence = String(sentence || '').trim();
   const activeProvider = resolveActiveProvider(settings);
   const cacheKey = `${activeProvider}::${cleanExpr.toLowerCase()}::${quickHash(cleanSentence)}`;
+
+  // 0. Lexique éditorial intégré (idiomes, phrasal verbs et tournures) : instantané et idiomatique, même hors-ligne
+  const lexiconMatch = lookupPressExpression(cleanExpr);
+  if (lexiconMatch && (activeProvider === 'free' || activeProvider === 'mymemory' || !navigator.onLine)) {
+    return lexiconMatch;
+  }
 
   if (!skipCache) {
     try {

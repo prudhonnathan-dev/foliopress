@@ -413,9 +413,33 @@ html[data-theme="bw"] .reader-block-fr.is-fr-only {
   -webkit-box-decoration-break: clone;
 }
 
-.w.hl-vocab, .sep.hl-vocab { background-color: var(--hl-vocab); }
-.w.hl-idiom, .sep.hl-idiom { background-color: var(--hl-idiom); }
-.w.hl-discourse, .sep.hl-discourse { background-color: var(--hl-discourse); }
+/* Repères automatiques discrets (idiomes, phrasal verbs et tournures repérés dans l'article) */
+.w.hl-suggest-idiom,
+.sep.hl-suggest-idiom {
+  border-bottom: 2px dashed #1D6FA5;
+  padding-bottom: 1px;
+}
+
+.w.hl-suggest-discourse,
+.sep.hl-suggest-discourse {
+  border-bottom: 2px dotted #1E7E45;
+  padding-bottom: 1px;
+}
+
+html[data-theme="bw"] .w.hl-suggest-idiom,
+html[data-theme="bw"] .sep.hl-suggest-idiom {
+  border-bottom: 1.5px dashed #444444;
+}
+
+html[data-theme="bw"] .w.hl-suggest-discourse,
+html[data-theme="bw"] .sep.hl-suggest-discourse {
+  border-bottom: 1.5px dotted #444444;
+}
+
+/* Surlignages enregistrés (Vocabulaire, Idiome, Tournure, File) */
+.w.hl-vocab, .sep.hl-vocab { background-color: var(--hl-vocab); border-bottom: none; }
+.w.hl-idiom, .sep.hl-idiom { background-color: var(--hl-idiom); border-bottom: none; }
+.w.hl-discourse, .sep.hl-discourse { background-color: var(--hl-discourse); border-bottom: none; }
 .w.hl-queued, .sep.hl-queued { background-color: var(--hl-queued); border-bottom: 2px dotted var(--ink); }
 
 html[data-theme="bw"] .w.hl-vocab,
@@ -461,12 +485,40 @@ html[data-theme="bw"] .sep.hl-queued {
   border-radius: 0;
 }
 
+/* Sélection active : affiche IMMEDIATEMENT la couleur de la catégorie choisie + cadre noir net */
 .w.is-selected,
 .sep.is-selected {
+  color: #000000 !important;
+  border-top: 2.5px solid #000000 !important;
+  border-bottom: 2.5px solid #000000 !important;
+  border-radius: 0;
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
+.w.is-selected-vocab, .sep.is-selected-vocab { background-color: var(--hl-vocab) !important; }
+.w.is-selected-idiom, .sep.is-selected-idiom { background-color: var(--hl-idiom) !important; }
+.w.is-selected-discourse, .sep.is-selected-discourse { background-color: var(--hl-discourse) !important; }
+
+.w.is-selected-start {
+  border-left: 2.5px solid #000000 !important;
+  padding-left: 3px;
+  border-top-left-radius: 4px;
+  border-bottom-left-radius: 4px;
+}
+
+.w.is-selected-end {
+  border-right: 2.5px solid #000000 !important;
+  padding-right: 3px;
+  border-top-right-radius: 4px;
+  border-bottom-right-radius: 4px;
+}
+
+html[data-theme="bw"] .w.is-selected,
+html[data-theme="bw"] .sep.is-selected {
   background-color: #000000 !important;
   color: #FFFFFF !important;
   border-color: #000000 !important;
-  border-radius: 3px;
 }
 
 /* ==========================================================================
@@ -543,6 +595,27 @@ html[data-theme="bw"] .sep.hl-queued {
   font-family: var(--font-reader);
   font-size: 1.08rem;
   font-weight: 700;
+}
+
+.dock-expand-btn {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 7px;
+  border: var(--border);
+  border-radius: 8px;
+  background: var(--bg-page);
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 0.86rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dock-expand-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
 }
 
 .dock-canonical {

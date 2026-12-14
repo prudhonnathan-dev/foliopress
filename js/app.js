@@ -2,7 +2,7 @@
  * FolioPress — Point d'entrée principal & Orchestrateur.
  * - Initialise IndexedDB v2 + catalogue initial additif (12 articles, 18 annotations, 16 flux RSS)
  * - Actualise automatiquement les actualités en direct (The Guardian, BBC News, NPR, etc.) à l'ouverture
- * - Gère la navigation entre les 5 vues, le lecteur bilingue EN/FR, le Service Worker et la file hors-ligne.
+ * - Gère la navigation entre les 6 vues (Kiosque, Flashcards, Glossaire, Lecture, Importer, Paramètres).
  */
 
 import {
@@ -19,6 +19,12 @@ import { refreshLiveNews, shouldAutoRefreshNews } from './newsfeed.js';
 import { buildInitialSamples } from './samples.js';
 import { applyVisualSettings, loadSettings, saveSettings } from './state.js';
 import { processOfflineQueue } from './translator.js';
+import {
+  isCardDue,
+  renderFlashcardsView,
+  setFlashcardsFilter,
+  unmountFlashcardsView
+} from './ui/flashcards.js';
 import { renderImporterView } from './ui/importer.js';
 import { renderLibraryView, setLibraryRefreshingState } from './ui/library.js';
 import { renderReaderView, unmountReaderView } from './ui/reader.js';
@@ -35,6 +41,7 @@ const appState = {
 
 const views = {
   library: () => document.getElementById('view-library'),
+  flashcards: () => document.getElementById('view-flashcards'),
   reader: () => document.getElementById('view-reader'),
   importer: () => document.getElementById('view-importer'),
   vocabulary: () => document.getElementById('view-vocabulary'),
@@ -64,6 +71,12 @@ async function refreshGlobalCounters() {
     getAllAnnotations(),
     getAllQueueItems()
   ]);
+
+  const now = Date.now();
+  const dueCount = annotations.filter((a) => isCardDue(a, now)).length;
+
+  const fcCountEl = document.getElementById('nav-fc-count');
+  if (fcCountEl) fcCountEl.textContent = String(dueCount);
 
   const vocabCountEl = document.getElementById('nav-vocab-count');
   if (vocabCountEl) vocabCountEl.textContent = String(annotations.length);
@@ -127,7 +140,7 @@ async function runOfflineQueue() {
   if (report.total === 0) {
     showStatus('La file d’attente est déjà vide.', 'info');
   } else if (report.failed === 0) {
-    showStatus(`${report.succeeded} expression${report.succeeded > 1 ? 's' : ''} traduite${report.succeeded > 1 ? 's' : ''} et ajoutée${report.succeeded > 1 ? 's' : ''} au glossaire.`, 'success');
+    showStatus(`${report.succeeded} expression${report.succeeded > 1 ? 's' : ''} traduite${report.succeeded > 1 ? 's' : ''} et ajoutée${report.succeeded > 1 ? 's' : ''} aux Flashcards.`, 'success');
   } else {
     showStatus(`${report.succeeded} traduite(s), ${report.failed} encore en attente.`, 'error');
   }
@@ -137,6 +150,7 @@ const ctx = {
   navigate,
   openReader,
   openVocabulary,
+  openFlashcards,
   showStatus,
   hideStatus,
   refreshGlobalCounters,
@@ -152,6 +166,9 @@ async function navigate(viewName) {
 
   if (appState.currentView === 'reader' && viewName !== 'reader') {
     unmountReaderView();
+  }
+  if (appState.currentView === 'flashcards' && viewName !== 'flashcards') {
+    unmountFlashcardsView();
   }
 
   appState.currentView = viewName;
@@ -176,6 +193,8 @@ async function navigate(viewName) {
   const targetEl = views[viewName]();
   if (viewName === 'library') {
     await renderLibraryView(targetEl, ctx);
+  } else if (viewName === 'flashcards') {
+    await renderFlashcardsView(targetEl, ctx);
   } else if (viewName === 'importer') {
     await renderImporterView(targetEl, ctx);
   } else if (viewName === 'vocabulary') {
@@ -207,9 +226,15 @@ async function openVocabulary(filter = { articleId: 'all' }) {
   await navigate('vocabulary');
 }
 
-/**
- * Fusionne le catalogue initial et les 16 flux RSS vérifiés sans écraser les données utilisateur.
- */
+async function openFlashcards(filter = {}) {
+  setFlashcardsFilter({
+    articleId: filter.articleId || 'all',
+    category: filter.category || 'all',
+    scope: filter.scope || 'due'
+  });
+  await navigate('flashcards');
+}
+
 async function seedInitialDataIfNeeded() {
   const alreadySeeded = localStorage.getItem(SEED_FLAG_KEY);
   const [articles, annotations, feeds] = await Promise.all([
@@ -240,9 +265,6 @@ async function seedInitialDataIfNeeded() {
   localStorage.setItem(SEED_FLAG_KEY, '1');
 }
 
-/**
- * Actualise les actualités en direct en arrière-plan au démarrage (1 seul rafraîchissement franc).
- */
 async function triggerAutoNewsRefreshIfNeeded() {
   const settings = loadSettings();
   if (!shouldAutoRefreshNews(settings)) return;
@@ -290,6 +312,8 @@ async function bootstrap() {
     btn.onclick = () => {
       if (btn.dataset.view === 'vocabulary') {
         openVocabulary({ articleId: 'all' });
+      } else if (btn.dataset.view === 'flashcards') {
+        openFlashcards({ articleId: 'all', category: 'all', scope: 'due' });
       } else {
         navigate(btn.dataset.view);
       }
@@ -312,6 +336,8 @@ async function bootstrap() {
       await renderLibraryView(views.library(), ctx);
     } else if (appState.currentView === 'vocabulary') {
       await renderVocabularyView(views.vocabulary(), ctx);
+    } else if (appState.currentView === 'flashcards') {
+      await renderFlashcardsView(views.flashcards(), ctx);
     }
   };
 
@@ -322,14 +348,13 @@ async function bootstrap() {
   });
   window.addEventListener('offline', () => {
     updateNetworkIndicator();
-    showStatus('Mode hors-ligne actif : lecture et mise en file d’attente disponibles.', 'info');
+    showStatus('Mode hors-ligne actif : lecture, Flashcards et mise en file disponibles.', 'info');
   });
 
   updateNetworkIndicator();
   registerServiceWorker();
   await navigate('library');
 
-  // Actualisation automatique des flux de presse anglophone à chaque ouverture en ligne
   triggerAutoNewsRefreshIfNeeded();
 }
 

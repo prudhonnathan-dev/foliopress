@@ -3,7 +3,7 @@
  * Permet l'installation PWA sur tablette BOOX et le fonctionnement 100 % hors-ligne.
  */
 
-const CACHE_NAME = 'foliopress-shell-v6';
+const CACHE_NAME = 'foliopress-shell-v7';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -19,6 +19,7 @@ const APP_SHELL_ASSETS = [
   './js/app.js',
   './js/state.js',
   './js/db.js',
+  './js/idioms.js',
   './js/newsfeed.js',
   './js/tokenizer.js',
   './js/paginator.js',
@@ -27,6 +28,7 @@ const APP_SHELL_ASSETS = [
   './js/exporter.js',
   './js/samples.js',
   './js/ui/library.js',
+  './js/ui/flashcards.js',
   './js/ui/reader.js',
   './js/ui/importer.js',
   './js/ui/vocabulary.js',

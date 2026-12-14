@@ -381,10 +381,10 @@ export async function renderLibraryView(container, ctx) {
           <span class="stat-tile-sub">${escapeHtml(lastSyncLabel)}</span>
         </button>
 
-        <button type="button" class="stat-tile card-blue" data-goto-view="vocabulary">
-          <span class="stat-tile-label">Vocabulaire EN → FR</span>
+        <button type="button" class="stat-tile card-blue" data-goto-view="flashcards">
+          <span class="stat-tile-label">Flashcards EN → FR</span>
           <span class="stat-tile-value">${annotations.length}</span>
-          <span class="stat-tile-sub">Ouvrir le glossaire →</span>
+          <span class="stat-tile-sub">Réviser mon vocabulaire →</span>
         </button>
 
         <button type="button" class="stat-tile card-green" data-kiosk-mode="library">

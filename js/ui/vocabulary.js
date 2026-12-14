@@ -1,10 +1,9 @@
 /**
- * FolioPress — Vue Vocabulaire, Bilan de fin de lecture & Exports 1 clic.
+ * FolioPress — Vue Vocabulaire, Bilan de fin de lecture & Exports PDF / Markdown.
  * - Tableau structuré : Expression (EN) | Traduction (FR) | Phrase d'exemple (en gras) | Catégorie
+ * - Accès direct à la révision en Flashcards sur la sélection filtrée
  * - Filtrage global par article, journal/source, catégorie ou recherche texte
- * - Édition inline ancrée et suppression directe sans pop-up clignotante
- * - File hors-ligne visible et traitable en 1 clic
- * - Exports 1 clic : Anki (.tsv gras ou Cloze {{c1::...}}), PDF natif BOOX, Markdown (.md).
+ * - Édition inline ancrée et suppression directe sans pop-up clignotante.
  */
 
 import {
@@ -16,16 +15,13 @@ import {
   saveAnnotation
 } from '../db.js';
 import {
-  exportAnkiTsv,
   exportMarkdownSheet,
   printReviewPdf
 } from '../exporter.js';
 import {
   CATEGORIES,
   escapeHtml,
-  highlightExpressionInSentenceHtml,
-  loadSettings,
-  saveSettings
+  highlightExpressionInSentenceHtml
 } from '../state.js';
 
 const uiState = {
@@ -48,9 +44,6 @@ export async function renderVocabularyView(container, ctx) {
     getAllQueueItems()
   ]);
 
-  const settings = loadSettings();
-
-  // Vérifier que le filtre d'article existe toujours
   if (uiState.articleId !== 'all' && !articles.some((a) => a.id === uiState.articleId)) {
     uiState.articleId = 'all';
   }
@@ -59,12 +52,10 @@ export async function renderVocabularyView(container, ctx) {
     ? articles.find((a) => a.id === uiState.articleId) || null
     : null;
 
-  // Sources distinctes disponibles
   const uniqueSources = Array.from(
     new Set(annotations.map((a) => a.source).filter(Boolean))
   ).sort((a, b) => a.localeCompare(b, 'fr'));
 
-  // Filtrage multi-critères
   const q = uiState.search.trim().toLowerCase();
   const filtered = annotations.filter((ann) => {
     if (uiState.articleId !== 'all' && ann.articleId !== uiState.articleId) return false;
@@ -93,7 +84,7 @@ export async function renderVocabularyView(container, ctx) {
   container.innerHTML = `
     <div class="section-head">
       <div>
-        <span class="kicker-pill">${activeArticle ? 'Bilan de fin de lecture' : 'Révision & Exports'}</span>
+        <span class="kicker-pill">${activeArticle ? 'Bilan de fin de lecture' : 'Glossaire & Fiches'}</span>
         <h1 class="section-title">${escapeHtml(headingTitle)}</h1>
         <p class="section-subtitle">
           ${filtered.length} expression${filtered.length > 1 ? 's' : ''} affichée${filtered.length > 1 ? 's' : ''} sur ${annotations.length} au total.
@@ -102,14 +93,13 @@ export async function renderVocabularyView(container, ctx) {
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         ${activeArticle ? `
           <button type="button" class="btn" id="vocab-back-article">← Retour à l’article</button>
-          <button type="button" class="btn btn-accent-yellow" id="vocab-show-all">Voir tout le glossaire</button>
+          <button type="button" class="btn btn-accent-yellow" id="vocab-show-all">Tout le glossaire</button>
         ` : ''}
       </div>
     </div>
 
-    <!-- File d'attente hors-ligne (affichée si non vide) -->
     ${queueItems.length ? `
-      <section class="card card-coral" style="margin-bottom:20px;">
+      <section class="card card-coral" style="margin-bottom:18px;">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
           <div>
             <span class="kicker-pill">File d’attente hors-ligne</span>
@@ -137,40 +127,24 @@ export async function renderVocabularyView(container, ctx) {
       </section>
     ` : ''}
 
-    <!-- Panneau Exports en 1 clic -->
-    <section class="export-bento" aria-label="Options et boutons d'export">
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+    <!-- Panneau Révision Flashcards & Fiches PDF / Markdown -->
+    <section class="export-bento" aria-label="Révision Flashcards et exports">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
         <div>
-          <span class="kicker-pill">Exports en 1 clic (sélection filtrée)</span>
-          <h2 style="margin:6px 0 0; font-size:1.25rem;">Anki, Fiche PDF BOOX &amp; Markdown</h2>
+          <span class="kicker-pill">Révision directe sur BOOX &amp; Fiches</span>
+          <h2 style="margin:6px 0 0; font-size:1.22rem;">Flashcards intégrées, Fiche PDF &amp; Markdown</h2>
         </div>
-      </div>
-
-      <div class="export-options-row" role="group" aria-label="Format Recto Anki">
-        <label class="toggle-chip">
-          <input type="radio" name="ankiMode" value="bold" ${settings.ankiMode !== 'cloze' ? 'checked' : ''}>
-          <span>Anki Recto : Phrase avec mot en <strong>gras</strong></span>
-        </label>
-        <label class="toggle-chip">
-          <input type="radio" name="ankiMode" value="cloze" ${settings.ankiMode === 'cloze' ? 'checked' : ''}>
-          <span>Anki Recto : Texte à trou <code>{{c1::...}}</code></span>
-        </label>
-        <label class="toggle-chip">
-          <input type="checkbox" id="anki-use-canonical" ${settings.ankiUseCanonical ? 'checked' : ''}>
-          <span>Afficher la forme canonique au recto</span>
-        </label>
-      </div>
-
-      <div class="export-actions-row">
-        <button type="button" class="btn btn-primary" id="export-anki-btn" ${filtered.length === 0 ? 'disabled' : ''}>
-          Export Anki (.tsv UTF-8)
-        </button>
-        <button type="button" class="btn btn-accent-yellow" id="export-pdf-btn" ${filtered.length === 0 ? 'disabled' : ''}>
-          Fiche PDF (Imprimer)
-        </button>
-        <button type="button" class="btn btn-accent-green" id="export-md-btn" ${filtered.length === 0 ? 'disabled' : ''}>
-          Fiche Markdown (.md)
-        </button>
+        <div class="export-actions-row">
+          <button type="button" class="btn btn-primary" id="vocab-launch-flashcards" ${filtered.length === 0 ? 'disabled' : ''}>
+            Réviser en Flashcards (${filtered.length}) →
+          </button>
+          <button type="button" class="btn btn-accent-yellow" id="export-pdf-btn" ${filtered.length === 0 ? 'disabled' : ''}>
+            Fiche PDF (Imprimer)
+          </button>
+          <button type="button" class="btn btn-accent-green" id="export-md-btn" ${filtered.length === 0 ? 'disabled' : ''}>
+            Fiche Markdown (.md)
+          </button>
+        </div>
       </div>
     </section>
 
@@ -214,7 +188,6 @@ export async function renderVocabularyView(container, ctx) {
       </div>
     </div>
 
-    <!-- Formulaire d'édition inline ancré (sans pop-up clignotante) -->
     ${editingItem ? `
       <form id="vocab-edit-form" class="inline-edit-panel">
         <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
@@ -249,7 +222,6 @@ export async function renderVocabularyView(container, ctx) {
       </form>
     ` : ''}
 
-    <!-- Tableau récapitulatif -->
     ${filtered.length ? `
       <div class="vocab-table-wrap">
         <table class="vocab-table">
@@ -301,13 +273,12 @@ export async function renderVocabularyView(container, ctx) {
     ` : `
       <div class="empty-state">
         <h3>Aucune expression relevée pour cette sélection</h3>
-        <p>Ouvrez un article dans la Bibliothèque et touchez un mot ou une expression anglaise pour l’ajouter ici.</p>
-        <button type="button" class="btn btn-primary" id="vocab-goto-library">Aller à la Bibliothèque</button>
+        <p>Ouvrez un article dans le Kiosque et touchez un mot, un idiome ou une tournure pour l’ajouter ici.</p>
+        <button type="button" class="btn btn-primary" id="vocab-goto-library">Aller au Kiosque</button>
       </div>
     `}
   `;
 
-  // --- Événements ---
   const backArticleBtn = container.querySelector('#vocab-back-article');
   if (backArticleBtn && activeArticle) {
     backArticleBtn.onclick = () => ctx.openReader(activeArticle.id);
@@ -342,29 +313,12 @@ export async function renderVocabularyView(container, ctx) {
     };
   });
 
-  // Options Anki
-  container.querySelectorAll('input[name="ankiMode"]').forEach((radio) => {
-    radio.onchange = () => {
-      saveSettings({ ankiMode: radio.value });
-    };
-  });
-
-  const canonicalCheck = container.querySelector('#anki-use-canonical');
-  if (canonicalCheck) {
-    canonicalCheck.onchange = () => {
-      saveSettings({ ankiUseCanonical: canonicalCheck.checked });
-    };
-  }
-
-  // Exports 1 clic
-  container.querySelector('#export-anki-btn').onclick = () => {
-    const s = loadSettings();
-    exportAnkiTsv(filtered, {
-      mode: s.ankiMode,
-      useCanonical: s.ankiUseCanonical,
-      includeHeaders: s.ankiIncludeHeaders
+  container.querySelector('#vocab-launch-flashcards').onclick = () => {
+    ctx.openFlashcards({
+      articleId: uiState.articleId,
+      category: uiState.category,
+      scope: 'all'
     });
-    ctx.showStatus(`Fichier Anki (.tsv) généré avec ${filtered.length} cartes.`, 'success');
   };
 
   container.querySelector('#export-pdf-btn').onclick = () => {
@@ -376,7 +330,6 @@ export async function renderVocabularyView(container, ctx) {
     ctx.showStatus(`Fiche Markdown (.md) téléchargée (${filtered.length} expressions).`, 'success');
   };
 
-  // Filtres
   container.querySelector('#vocab-filter-article').onchange = (e) => {
     uiState.articleId = e.target.value;
     uiState.editingId = null;
@@ -406,7 +359,6 @@ export async function renderVocabularyView(container, ctx) {
     }
   };
 
-  // Édition & suppression de lignes
   container.querySelectorAll('[data-edit-ann]').forEach((btn) => {
     btn.onclick = () => {
       uiState.editingId = btn.dataset.editAnn;

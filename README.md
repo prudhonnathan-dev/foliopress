@@ -11,8 +11,9 @@
 - **Pagination DOM réelle (Zéro Scroll)** : découpage exact ligne par ligne sans jamais couper une ligne verticalement ; recalcul automatique en conservant la position de lecture (changement de police, interligne, marges ou rotation portrait/paysage).
 - **Tap-to-Select calibré anglais** : 1 tap sur un mot (gère contractions, apostrophes, traits d'union) ; 2e tap dans la même phrase pour étendre à toute l'expression (*phrasal verbs*, collocations). Bandeau inférieur à hauteur strictement constante (zéro pop-up flottante).
 - **Traduction contextuelle EN → FR (100 % client)** : Google Gemini API ou endpoint compatible OpenAI (clé en `localStorage`, prompt presse JSON structuré `traduction_fr`, `forme_canonique`, `nuance`) + secours gratuit sans clé (MyMemory `en|fr`) + **file d'attente hors-ligne** traitée en 1 clic dès le retour du Wi-Fi.
-- **Bibliothèque locale IndexedDB & 3 imports** : Coller texte/Markdown, Fichier local (`.txt`, `.md`, `.html` nettoyé), URL (extracteur Readability) & Gestionnaire de flux RSS anglophones (pré-rempli avec *The Guardian*, *BBC News*, *NPR*, *The Economist*).
-- **Exports de révision en 1 clic** : Anki `.tsv` UTF-8 (phrase en gras ou texte à trou `{{c1::...}}`), Fiche PDF native BOOX (`@media print`), Markdown `.md` et sauvegarde/restauration JSON.
+- **Détection automatique des idiomes, phrasal verbs & tournures** : repère et souligne automatiquement les expressions journalistiques anglophones dans chaque article (y compris les articles en direct), avec traduction idiomatique EN → FR immédiate en 1 tap et extension rapide `←` / `→`.
+- **Kiosque en direct & Bibliothèque IndexedDB** : actualisation automatique de 16 sources (*The Guardian*, *BBC News*, *NPR*, *France 24*, *Al Jazeera*, *The Conversation*, *Deutsche Welle*, *Ars Technica*, *CNBC*, *The Economist*), mode bilingue `EN+FR` et `FR`, plus import Coller / Fichier / URL.
+- **Onglet Flashcards intégré (spécial E-Ink)** : révisez directement sur votre BOOX tout le vocabulaire, les idiomes et tournures sauvegardés (`EN → FR`, `Texte à trou`, `FR → EN`, suivi de maîtrise espacé sans animation 3D), + fiches PDF natives (`@media print`), Markdown `.md` et sauvegarde JSON.
 
 ---
 
