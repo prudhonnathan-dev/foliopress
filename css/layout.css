@@ -1,10 +1,16 @@
 /* ==========================================================================
    FolioPress — Mise en page globale, Navigation & Composants Bento E-Ink
-   Inspiré d'une architecture Bento géométrique moderne, 100 % adaptée E-Ink.
+   Ergonomie soignée pour tablettes BOOX 10" (Portrait 768px & Paysage 1024px+).
+   Zéro débordement horizontal, zéro animation, contraste maximal.
    ========================================================================== */
 
 .print-sheet {
   display: none;
+}
+
+html,
+body {
+  overflow-x: clip;
 }
 
 .app-shell {
@@ -16,7 +22,6 @@
   color: var(--ink);
 }
 
-/* Masquer la barre globale en mode Lecture pour un écran 100 % dédié */
 .app-shell.is-reading .app-header,
 .app-shell.is-reading .status-bar {
   display: none !important;
@@ -28,7 +33,7 @@
   overflow: hidden;
 }
 
-/* --- En-tête principal --- */
+/* --- En-tête principal aéré --- */
 .app-header {
   background: var(--bg-page);
   border-bottom: var(--border-strong);
@@ -38,23 +43,22 @@
 }
 
 .app-header-inner {
-  max-width: 1140px;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 10px 14px;
+  padding: 10px 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  flex-wrap: nowrap;
+  gap: 12px;
 }
 
 .brand-mark {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   background: transparent;
   border: none;
-  padding: 4px 0;
+  padding: 2px 0;
   min-height: var(--tap-min);
   text-align: left;
   flex-shrink: 0;
@@ -64,8 +68,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   border: var(--border);
   border-radius: 10px;
   background: var(--tint-yellow);
@@ -73,7 +77,7 @@
 }
 
 .brand-title {
-  font-size: 1.15rem;
+  font-size: 1.18rem;
   font-weight: 800;
   letter-spacing: -0.03em;
   color: var(--ink);
@@ -82,7 +86,7 @@
 .brand-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
+  padding: 3px 8px;
   border: var(--border);
   border-radius: var(--radius-pill);
   background: var(--tint-blue);
@@ -92,46 +96,50 @@
   white-space: nowrap;
 }
 
-/* --- Navigation pilules larges (≥ 48px) --- */
+/* --- Barre de navigation principale (style segmenté éditorial) --- */
 .main-nav {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: nowrap;
+  padding: 4px;
+  border: var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
 }
 
 .nav-pill {
-  min-height: var(--tap-min);
-  min-width: var(--tap-min);
-  padding: 0 12px;
-  border: var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--bg-page);
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 1.5px solid transparent;
+  border-radius: 11px;
+  background: transparent;
   color: var(--ink);
   font-weight: 700;
-  font-size: 0.89rem;
+  font-size: 0.9rem;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 7px;
 }
 
 .nav-pill.is-active {
   background: var(--bg-inverted);
   color: var(--ink-inverted);
+  border-color: var(--bg-inverted);
 }
 
 .pill-counter {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 24px;
-  height: 24px;
-  padding: 0 7px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
   border-radius: var(--radius-pill);
-  border: 1.5px solid currentColor;
-  font-size: 0.78rem;
+  border: 1.5px solid var(--ink);
+  font-size: 0.75rem;
   font-weight: 800;
   background: var(--tint-yellow);
   color: var(--ink);
@@ -146,7 +154,7 @@
 .header-status-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
@@ -154,14 +162,13 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 38px;
+  min-height: 40px;
   padding: 0 11px;
   border: var(--border);
   border-radius: var(--radius-pill);
   font-size: 0.8rem;
   white-space: nowrap;
   font-weight: 800;
-  letter-spacing: 0.01em;
 }
 
 .status-pill::before {
@@ -174,17 +181,9 @@
   display: inline-block;
 }
 
-.status-online {
-  background: var(--tint-green);
-}
-
-.status-offline {
-  background: var(--tint-coral);
-}
-
-.status-offline::before {
-  background: var(--bg-page);
-}
+.status-online { background: var(--tint-green); }
+.status-offline { background: var(--tint-coral); }
+.status-offline::before { background: var(--bg-page); }
 
 /* --- Bandeau global file hors-ligne --- */
 .queue-banner {
@@ -205,7 +204,7 @@
 
 .queue-banner-text {
   font-weight: 700;
-  font-size: 0.95rem;
+  font-size: 0.92rem;
 }
 
 /* --- Barre de notification statique --- */
@@ -213,7 +212,7 @@
   max-width: 1120px;
   width: calc(100% - 40px);
   margin: 14px auto 0;
-  padding: 10px 14px 10px 18px;
+  padding: 10px 12px 10px 16px;
   border: var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--tint-yellow);
@@ -222,15 +221,11 @@
   justify-content: space-between;
   gap: 12px;
   font-weight: 700;
+  font-size: 0.94rem;
 }
 
-.status-bar.is-error {
-  background: var(--tint-coral);
-}
-
-.status-bar.is-success {
-  background: var(--tint-green);
-}
+.status-bar.is-error { background: var(--tint-coral); }
+.status-bar.is-success { background: var(--tint-green); }
 
 /* --- Conteneur principal des vues --- */
 .app-main {
@@ -248,7 +243,7 @@
   width: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: 22px 20px 44px;
+  padding: 20px 20px 48px;
 }
 
 .view-section.view-reader {
@@ -261,23 +256,24 @@
   overflow: hidden;
 }
 
-/* --- Boutons standards tactiles (≥ 48x48px, jamais dépendants du :hover) --- */
+/* --- Boutons tactiles confortables (≥ 48x48px) --- */
 .btn {
   min-height: var(--tap-min);
   min-width: var(--tap-min);
-  padding: 0 18px;
+  padding: 0 16px;
   border: var(--border);
-  border-radius: var(--radius-pill);
+  border-radius: 12px;
   background: var(--bg-page);
   color: var(--ink);
   font-weight: 700;
-  font-size: 0.95rem;
+  font-size: 0.92rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   line-height: 1.15;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .btn:active {
@@ -290,6 +286,10 @@
   cursor: not-allowed;
 }
 
+.btn-pill {
+  border-radius: var(--radius-pill);
+}
+
 .btn-primary {
   background: var(--bg-inverted);
   color: var(--ink-inverted);
@@ -300,76 +300,45 @@
   color: var(--ink);
 }
 
-.btn-accent-yellow {
-  background: var(--tint-yellow);
-  color: var(--ink);
-}
-
-.btn-accent-blue {
-  background: var(--tint-blue);
-  color: var(--ink);
-}
-
-.btn-accent-green {
-  background: var(--tint-green);
-  color: var(--ink);
-}
-
-.btn-accent-coral {
-  background: var(--tint-coral);
-  color: var(--ink);
-}
-
-.btn-accent-lavender {
-  background: var(--tint-lavender);
-  color: var(--ink);
-}
-
-.btn-ghost {
-  background: var(--bg-page);
-  color: var(--ink);
-}
-
-.btn-danger {
-  background: var(--tint-coral);
-  color: var(--ink);
-  border: var(--border-strong);
-}
-
-.btn-square {
-  border-radius: var(--radius-sm);
-}
+.btn-accent-yellow { background: var(--tint-yellow); color: var(--ink); }
+.btn-accent-blue { background: var(--tint-blue); color: var(--ink); }
+.btn-accent-green { background: var(--tint-green); color: var(--ink); }
+.btn-accent-coral { background: var(--tint-coral); color: var(--ink); }
+.btn-accent-lavender { background: var(--tint-lavender); color: var(--ink); }
+.btn-ghost { background: var(--bg-page); color: var(--ink); }
+.btn-danger { background: var(--tint-coral); color: var(--ink); border: var(--border-strong); }
 
 .btn-sm {
-  min-height: var(--tap-min);
-  padding: 0 14px;
-  font-size: 0.9rem;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 13px;
+  font-size: 0.88rem;
 }
 
 .btn-compact {
-  min-height: var(--tap-min);
-  min-width: var(--tap-min);
-  padding: 0 12px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 10px;
 }
 
 .btn-icon-pill {
-  min-height: var(--tap-min);
-  padding: 0 12px;
+  min-height: 44px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
   background: var(--tint-lavender);
   font-weight: 800;
-  font-size: 0.85rem;
-  white-space: nowrap;
+  font-size: 0.84rem;
 }
 
-/* --- Étiquettes / Micro-badges (architecture visuelle SEOtalos en version E-Ink colorée) --- */
+/* --- Étiquettes / Micro-badges --- */
 .kicker-pill {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 4px 12px;
+  padding: 4px 11px;
   border: var(--border);
   border-radius: var(--radius-pill);
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -379,8 +348,8 @@
 
 .kicker-pill::before {
   content: "";
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--ink);
   display: inline-block;
@@ -389,10 +358,10 @@
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 4px 11px;
+  padding: 4px 10px;
   border: var(--border);
   border-radius: var(--radius-pill);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 800;
   line-height: 1.2;
   white-space: nowrap;
@@ -405,28 +374,16 @@
 .badge-dark { background: var(--bg-inverted); color: var(--ink-inverted); }
 .badge-plain { background: var(--bg-page); color: var(--ink); }
 
-/* Badges N&B distinctifs par motif de bordure */
-html[data-theme="bw"] .badge-vocab {
-  border-style: solid;
-  border-bottom-width: 3px;
-}
-html[data-theme="bw"] .badge-idiom {
-  border-style: dashed;
-}
-html[data-theme="bw"] .badge-discourse {
-  border-style: double;
-  border-width: 3px;
-}
-html[data-theme="bw"] .badge-queued {
-  border-style: dotted;
-  border-width: 2px;
-}
+html[data-theme="bw"] .badge-vocab { border-style: solid; border-bottom-width: 3px; }
+html[data-theme="bw"] .badge-idiom { border-style: dashed; }
+html[data-theme="bw"] .badge-discourse { border-style: double; border-width: 3px; }
+html[data-theme="bw"] .badge-queued { border-style: dotted; border-width: 2px; }
 
 /* --- Cartes modulaires Bento --- */
 .card {
   background: var(--bg-card);
   border: var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   padding: 20px;
 }
 
@@ -436,24 +393,6 @@ html[data-theme="bw"] .badge-queued {
 .card-coral { background: var(--tint-coral); }
 .card-lavender { background: var(--tint-lavender); }
 .card-subtle { background: var(--bg-subtle); }
-
-.card-inverted {
-  background: var(--bg-inverted);
-  color: var(--ink-inverted);
-  border: var(--border-strong);
-}
-
-.card-inverted .kicker-pill {
-  background: var(--tint-yellow);
-  color: var(--ink);
-  border-color: var(--bg-page);
-}
-
-.card-inverted .btn-on-dark {
-  background: var(--bg-page);
-  color: var(--ink);
-  border-color: var(--bg-page);
-}
 
 /* --- Formulaires lisibles & tactiles --- */
 .field-group {
@@ -465,14 +404,14 @@ html[data-theme="bw"] .badge-queued {
 
 .field-label {
   font-weight: 800;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   color: var(--ink);
 }
 
 .field-hint {
   font-size: 0.84rem;
   color: var(--ink-secondary);
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .input,
@@ -480,12 +419,12 @@ html[data-theme="bw"] .badge-queued {
 .textarea {
   width: 100%;
   min-height: var(--tap-min);
-  padding: 11px 14px;
+  padding: 10px 14px;
   border: var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: 10px;
   background: var(--bg-page);
   color: var(--ink);
-  font-size: 0.98rem;
+  font-size: 0.95rem;
 }
 
 .input:focus,
@@ -504,7 +443,7 @@ html[data-theme="bw"] .badge-queued {
 /* --- Barre de progression statique e-ink --- */
 .progress-track {
   width: 100%;
-  height: 8px;
+  height: 9px;
   border: 1.5px solid var(--ink);
   border-radius: var(--radius-pill);
   background: var(--bg-page);
@@ -516,63 +455,76 @@ html[data-theme="bw"] .badge-queued {
   background: var(--ink);
 }
 
-.card-inverted .progress-track {
-  border-color: var(--bg-page);
-  background: var(--bg-inverted);
-}
-
-.card-inverted .progress-fill {
-  background: var(--bg-page);
-}
-
-/* --- Utilitaires d'en-tête de section --- */
+/* --- En-têtes de section --- */
 .section-head {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
   flex-wrap: wrap;
   margin-bottom: 18px;
 }
 
 .section-title {
   margin: 6px 0 0;
-  font-size: 1.95rem;
+  font-size: 1.85rem;
   font-weight: 800;
-  letter-spacing: -0.035em;
-  line-height: 1.1;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
 }
 
 .section-subtitle {
-  margin: 6px 0 0;
-  font-size: 0.96rem;
+  margin: 5px 0 0;
+  font-size: 0.93rem;
   color: var(--ink-secondary);
 }
 
-/* --- Tablettes portrait & petits écrans --- */
-@media (max-width: 920px) {
+/* --- Tablettes BOOX Portrait (<= 960px) & petits écrans : 2 lignes propres jamais tassées --- */
+@media (max-width: 960px) {
   .app-header-inner {
     padding: 10px 14px;
     flex-wrap: wrap;
+    row-gap: 10px;
+  }
+
+  .main-nav {
+    width: 100%;
+    order: 3;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .nav-pill {
+    padding: 0 6px;
+    font-size: 0.85rem;
+    min-height: 44px;
   }
 
   .view-section {
     padding: 16px 14px 36px;
   }
 
+  .status-bar {
+    width: calc(100% - 28px);
+  }
+
   .section-title {
-    font-size: 1.55rem;
+    font-size: 1.5rem;
+  }
+}
+
+@media (max-width: 520px) {
+  .brand-badge {
+    display: none;
+  }
+
+  .status-pill {
+    padding: 0 9px;
+    font-size: 0.76rem;
   }
 
   .main-nav {
-    width: 100%;
-    order: 3;
-    flex-wrap: wrap;
-  }
-
-  .nav-pill {
-    flex: 1 1 auto;
-    padding: 0 12px;
-    font-size: 0.9rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

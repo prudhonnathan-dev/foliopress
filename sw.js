@@ -3,9 +3,8 @@
  * Permet l'installation PWA sur tablette BOOX et le fonctionnement 100 % hors-ligne.
  */
 
-const CACHE_NAME = 'foliopress-shell-v4';
+const CACHE_NAME = 'foliopress-shell-v6';
 
-// Fichiers locaux de l'interface (chemins relatifs compatibles GitHub Pages sous-dossier)
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
@@ -20,6 +19,7 @@ const APP_SHELL_ASSETS = [
   './js/app.js',
   './js/state.js',
   './js/db.js',
+  './js/newsfeed.js',
   './js/tokenizer.js',
   './js/paginator.js',
   './js/readability.js',
@@ -57,18 +57,13 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-
-  // Ne jamais intercepter les méthodes non-GET (ex. POST Gemini / OpenAI)
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-
-  // Ne pas mettre en cache les requêtes externes (APIs de traduction, flux RSS, proxy CORS)
   if (url.origin !== self.location.origin) {
     return;
   }
 
-  // Stratégie Cache-First avec mise à jour silencieuse en cas d'absence du cache
   event.respondWith(
     caches.match(request).then((cachedResponse) => {
       if (cachedResponse) {
@@ -84,7 +79,6 @@ self.addEventListener('fetch', (event) => {
           return networkResponse;
         })
         .catch(() => {
-          // Secours sur index.html pour les navigations hors-ligne
           if (request.mode === 'navigate') {
             return caches.match('./index.html');
           }

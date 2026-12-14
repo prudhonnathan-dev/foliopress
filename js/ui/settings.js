@@ -1,9 +1,9 @@
 /**
  * FolioPress — Vue Paramètres.
- * - Commutateur Mode Couleur Kaleido 3 / Noir & Blanc pur (avec aperçu instantané)
- * - Configuration du moteur de traduction EN → FR (Gemini, OpenAI-compatible, secours MyMemory)
- * - Configuration du proxy CORS personnel (ex. Cloudflare Worker) avec modèle prêt à copier
- * - Sauvegarde / Restauration JSON complète de la base IndexedDB.
+ * - Mode Couleur Kaleido 3 / Noir & Blanc pur (aperçu instantané)
+ * - Auto-actualisation du kiosque d'actualités & Titres en français
+ * - Moteur de traduction EN → FR (Gratuit direct, Gemini, OpenAI-compatible, MyMemory)
+ * - Proxy CORS personnel pré-configuré + Sauvegarde/Restauration JSON.
  */
 
 import { restoreDatabase, saveAnnotation, saveArticle, saveFeed } from '../db.js';
@@ -12,24 +12,17 @@ import { buildInitialSamples } from '../samples.js';
 import { CATEGORIES, MARGIN_PRESETS, escapeHtml, loadSettings, saveSettings } from '../state.js';
 import { resolveActiveProvider, translateExpression } from '../translator.js';
 
-const WORKER_SNIPPET = `export default {
-  async fetch(request) {
-    const target = new URL(request.url).searchParams.get("url");
-    if (!target) return new Response("Missing ?url=", { status: 400 });
-    const res = await fetch(target, {
-      headers: { "User-Agent": "FolioPress-Reader/1.0" }
-    });
-    const headers = new Headers(res.headers);
-    headers.set("Access-Control-Allow-Origin", "*");
-    return new Response(res.body, { status: res.status, headers });
-  }
-};`;
-
 let testResultHtml = '';
 
 export async function renderSettingsView(container, ctx) {
   const settings = loadSettings();
   const effectiveProvider = resolveActiveProvider(settings);
+
+  const providerBadgeLabel =
+    effectiveProvider === 'gemini' ? 'Gemini actif'
+      : effectiveProvider === 'openai' ? 'OpenAI actif'
+        : effectiveProvider === 'mymemory' ? 'Secours MyMemory'
+          : 'Gratuit EN→FR actif';
 
   container.innerHTML = `
     <div class="section-head">
@@ -40,10 +33,10 @@ export async function renderSettingsView(container, ctx) {
     </div>
 
     <div class="settings-grid">
-      <!-- 1. Affichage E-Ink Kaleido 3 & Mode Noir & Blanc pur -->
+      <!-- 1. Affichage E-Ink & Kiosque -->
       <section class="settings-card">
         <div class="settings-card-head">
-          <h2 class="settings-card-title">Affichage E-Ink &amp; Lecture</h2>
+          <h2 class="settings-card-title">Affichage E-Ink &amp; Kiosque</h2>
           <span class="badge ${settings.theme === 'bw' ? 'badge-plain' : 'badge-vocab'}">
             ${settings.theme === 'bw' ? 'Noir & Blanc pur' : 'Couleur Kaleido 3'}
           </span>
@@ -53,29 +46,25 @@ export async function renderSettingsView(container, ctx) {
           <span class="field-label">Mode d’affichage de la tablette</span>
           <div style="display:flex; gap:10px; flex-wrap:wrap;">
             <button type="button" class="btn ${settings.theme === 'color' ? 'btn-primary' : ''}" id="set-theme-color">
-              Couleur Kaleido 3 (pastels doux)
+              Couleur Kaleido 3
             </button>
             <button type="button" class="btn ${settings.theme === 'bw' ? 'btn-primary' : ''}" id="set-theme-bw">
-              Mode Noir &amp; Blanc pur
+              Noir &amp; Blanc pur
             </button>
           </div>
           <span class="field-hint">
-            En mode Noir &amp; Blanc pur, tous les surlignages pastel deviennent des soulignements pleins, tiretés ou encadrés nets à contraste maximal.
+            En mode Noir &amp; Blanc pur, les surlignages deviennent des soulignements pleins, tiretés ou encadrés nets à contraste maximal.
           </span>
         </div>
 
-        <!-- Aperçu en direct des 3 catégories de surlignage -->
-        <div style="padding:14px; border:1.5px solid #000; border-radius:12px; font-family:var(--font-reader); font-size:1.05rem; line-height:1.75;">
+        <div style="padding:12px 14px; border:1.5px solid #000; border-radius:10px; font-family:var(--font-reader); font-size:1.02rem; line-height:1.7;">
           Aperçu :
-          <span class="w hl-vocab">bottleneck</span>
-          (<small>Vocabulaire</small>),
-          <span class="w hl-idiom">keep up with</span>
-          (<small>Phrasal / Idiome</small>),
-          <span class="w hl-discourse hl-discourse-start hl-discourse-end">In practice</span>
-          (<small>Connecteur</small>).
+          <span class="w hl-vocab">bottleneck</span>,
+          <span class="w hl-idiom">keep up with</span>,
+          <span class="w hl-discourse hl-discourse-start hl-discourse-end">In practice</span>.
         </div>
 
-        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:10px;">
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap:10px;">
           <div class="field-group" style="margin-bottom:0;">
             <label class="field-label" for="set-fontsize">Police (${settings.fontSize}px)</label>
             <select id="set-fontsize" class="select">
@@ -93,7 +82,7 @@ export async function renderSettingsView(container, ctx) {
             </select>
           </div>
           <div class="field-group" style="margin-bottom:0;">
-            <label class="field-label" for="set-def-cat">Catégorie par défaut</label>
+            <label class="field-label" for="set-def-cat">Catégorie défaut</label>
             <select id="set-def-cat" class="select">
               ${Object.values(CATEGORIES).map((c) => `
                 <option value="${c.id}" ${settings.defaultCategory === c.id ? 'selected' : ''}>${escapeHtml(c.shortLabel)}</option>
@@ -101,25 +90,39 @@ export async function renderSettingsView(container, ctx) {
             </select>
           </div>
         </div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap; padding-top:8px; border-top:1.5px solid #000;">
+          <label class="toggle-chip">
+            <input type="checkbox" id="set-autorefresh" ${settings.autoRefreshNews !== false ? 'checked' : ''}>
+            <span>Actualiser automatiquement les journaux à chaque ouverture</span>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="set-fr-headlines" ${settings.showFrenchHeadlines ? 'checked' : ''}>
+            <span>Afficher les titres traduits en français dans le Kiosque</span>
+          </label>
+        </div>
       </section>
 
-      <!-- 2. Moteur de traduction contextuelle EN -> FR -->
+      <!-- 2. Moteur de traduction EN -> FR -->
       <section class="settings-card">
         <div class="settings-card-head">
-          <h2 class="settings-card-title">Traduction contextuelle EN → FR</h2>
-          <span class="badge ${effectiveProvider === 'mymemory' ? 'badge-queued' : 'badge-discourse'}">
-            ${effectiveProvider === 'gemini' ? 'Gemini actif' : effectiveProvider === 'openai' ? 'OpenAI actif' : 'Secours MyMemory'}
+          <h2 class="settings-card-title">Traduction EN → FR</h2>
+          <span class="badge ${effectiveProvider === 'gemini' || effectiveProvider === 'openai' ? 'badge-discourse' : 'badge-idiom'}">
+            ${escapeHtml(providerBadgeLabel)}
           </span>
         </div>
 
-        ${effectiveProvider === 'mymemory' ? `
+        ${effectiveProvider === 'free' ? `
+          <div class="callout-box is-green">
+            <strong>Traduction gratuite sans clé active :</strong> fonctionne immédiatement pour les mots, les phrases, les titres et le mode bilingue EN+FR. Vous pouvez aussi ajouter une clé Gemini ou OpenAI ci-dessous pour des nuances éditoriales encore plus poussées.
+          </div>
+        ` : effectiveProvider === 'mymemory' ? `
           <div class="callout-box">
-            <strong>Mode de secours gratuit sans clé actif (MyMemory en|fr) :</strong>
-            fonctionne immédiatement, mais traduit l’expression sans analyser toute la phrase journalistique. Renseignez une clé Gemini ou OpenAI ci-dessous pour une traduction contextuelle précise (forme canonique + nuance).
+            <strong>Secours MyMemory actif :</strong> quota anonyme limité. Revenez au mode « Gratuit direct » ou ajoutez une clé Gemini/OpenAI pour un confort optimal.
           </div>
         ` : `
           <div class="callout-box is-green">
-            <strong>Traduction IA contextuelle active :</strong> prompt presse EN → FR structuré en JSON (traduction dans la phrase, forme canonique et nuance). Votre clé reste stockée uniquement dans <code>localStorage</code> sur cette tablette.
+            <strong>Traduction IA contextuelle active :</strong> prompt presse EN → FR structuré en JSON (traduction dans la phrase, forme canonique et nuance). Clé stockée uniquement dans <code>localStorage</code>.
           </div>
         `}
 
@@ -127,9 +130,10 @@ export async function renderSettingsView(container, ctx) {
           <div class="field-group">
             <label class="field-label" for="set-provider">Fournisseur de traduction</label>
             <select id="set-provider" class="select">
-              <option value="gemini" ${settings.provider === 'gemini' ? 'selected' : ''}>Google Gemini API (recommandé)</option>
-              <option value="openai" ${settings.provider === 'openai' ? 'selected' : ''}>Endpoint compatible OpenAI (OpenAI, Groq, Mistral, OpenRouter…)</option>
-              <option value="mymemory" ${settings.provider === 'mymemory' ? 'selected' : ''}>Secours gratuit sans clé (MyMemory en|fr)</option>
+              <option value="free" ${settings.provider === 'free' ? 'selected' : ''}>Gratuit direct EN → FR (sans clé, recommandé)</option>
+              <option value="gemini" ${settings.provider === 'gemini' ? 'selected' : ''}>Google Gemini API (traduction IA contextuelle)</option>
+              <option value="openai" ${settings.provider === 'openai' ? 'selected' : ''}>Endpoint compatible OpenAI (OpenAI, Groq, Mistral…)</option>
+              <option value="mymemory" ${settings.provider === 'mymemory' ? 'selected' : ''}>Secours MyMemory (en|fr)</option>
             </select>
           </div>
 
@@ -150,7 +154,7 @@ export async function renderSettingsView(container, ctx) {
               <input type="url" id="set-openai-endpoint" class="input" value="${escapeHtml(settings.openaiEndpoint)}">
             </div>
             <div class="field-group">
-              <label class="field-label" for="set-openai-key">Clé API (Bearer token, stockée uniquement en localStorage)</label>
+              <label class="field-label" for="set-openai-key">Clé API (Bearer token)</label>
               <input type="password" id="set-openai-key" class="input" autocomplete="off" placeholder="sk-…" value="${escapeHtml(settings.openaiApiKey)}">
             </div>
             <div class="field-group">
@@ -160,47 +164,42 @@ export async function renderSettingsView(container, ctx) {
           ` : ''}
 
           <div style="display:flex; gap:10px; flex-wrap:wrap;">
-            <button type="submit" class="btn btn-primary">Enregistrer le moteur</button>
-            <button type="button" class="btn btn-accent-blue" id="test-translator-btn">Tester la traduction EN → FR</button>
+            <button type="submit" class="btn btn-primary">Enregistrer</button>
+            <button type="button" class="btn btn-accent-blue" id="test-translator-btn">Tester EN → FR</button>
           </div>
         </form>
 
         ${testResultHtml}
       </section>
 
-      <!-- 3. Proxy CORS personnel pour URL & RSS -->
+      <!-- 3. Proxy CORS personnel -->
       <section class="settings-card">
         <div class="settings-card-head">
-          <h2 class="settings-card-title">Proxy CORS personnel (URL &amp; RSS)</h2>
-          <span class="badge badge-idiom">Cloudflare Worker</span>
+          <h2 class="settings-card-title">Proxy CORS (Kiosque RSS &amp; URL)</h2>
+          <span class="badge badge-discourse">Déployé</span>
         </div>
 
         <form id="proxy-settings-form">
           <div class="field-group">
-            <label class="field-label" for="set-cors-proxy">URL du proxy CORS (optionnel)</label>
-            <input type="url" id="set-cors-proxy" class="input" placeholder="https://mon-proxy.mon-compte.workers.dev/?url=" value="${escapeHtml(settings.corsProxyUrl)}">
+            <label class="field-label" for="set-cors-proxy">URL du Cloudflare Worker</label>
+            <input type="url" id="set-cors-proxy" class="input" placeholder="https://mon-proxy.workers.dev/?url=" value="${escapeHtml(settings.corsProxyUrl)}">
             <span class="field-hint">
-              Accepte soit un préfixe terminé par <code>?url=</code>, soit un modèle contenant <code>{url}</code>. Laissez vide pour tenter un chargement direct.
+              Votre proxy personnel est pré-configuré pour charger en direct les flux de The Guardian, BBC News, NPR, France 24, Al Jazeera, DW, The Conversation, Ars Technica et CNBC.
             </span>
           </div>
           <button type="submit" class="btn btn-primary">Enregistrer le proxy</button>
         </form>
-
-        <div>
-          <div class="field-label" style="margin-bottom:6px;">Code minimaliste Cloudflare Worker gratuit (à déployer en 2 min) :</div>
-          <pre class="code-snippet">${escapeHtml(WORKER_SNIPPET)}</pre>
-        </div>
       </section>
 
       <!-- 4. Sauvegarde & Restauration JSON -->
       <section class="settings-card">
         <div class="settings-card-head">
           <h2 class="settings-card-title">Sauvegarde &amp; Transfert JSON</h2>
-          <span class="badge badge-discourse">100 % local</span>
+          <span class="badge badge-vocab">100 % local</span>
         </div>
 
         <p class="field-hint" style="margin:0;">
-          Exportez toute votre base locale (articles, positions de lecture, annotations, file hors-ligne, flux RSS) pour la sauvegarder ou la transférer entre votre BOOX et votre ordinateur. Par sécurité, vos clés API ne sont jamais incluses dans le fichier JSON.
+          Exportez toute votre base locale (articles, positions de lecture, annotations, traductions FR en cache, flux RSS) sans jamais inclure vos clés API.
         </p>
 
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
@@ -220,10 +219,10 @@ export async function renderSettingsView(container, ctx) {
           <input type="file" id="backup-import-input" accept=".json,application/json" hidden>
           <div style="display:flex; gap:10px; flex-wrap:wrap;">
             <button type="button" class="btn btn-accent-yellow" id="backup-import-btn">
-              Restaurer depuis un fichier (.json)
+              Restaurer (.json)
             </button>
             <button type="button" class="btn" id="restore-samples-btn">
-              Recharger les articles d’exemple
+              Recharger le catalogue initial
             </button>
           </div>
         </div>
@@ -231,7 +230,6 @@ export async function renderSettingsView(container, ctx) {
     </div>
   `;
 
-  // --- Événements Affichage ---
   container.querySelector('#set-theme-color').onclick = () => {
     saveSettings({ theme: 'color' });
     renderSettingsView(container, ctx);
@@ -257,16 +255,29 @@ export async function renderSettingsView(container, ctx) {
     renderSettingsView(container, ctx);
   };
 
-  // --- Événements Traduction ---
+  container.querySelector('#set-autorefresh').onchange = (e) => {
+    saveSettings({ autoRefreshNews: e.target.checked });
+  };
+
+  container.querySelector('#set-fr-headlines').onchange = (e) => {
+    saveSettings({ showFrenchHeadlines: e.target.checked });
+  };
+
   const providerSelect = container.querySelector('#set-provider');
   providerSelect.onchange = () => {
-    saveSettings({ provider: providerSelect.value });
+    saveSettings({
+      provider: providerSelect.value,
+      explicitMyMemory: providerSelect.value === 'mymemory'
+    });
     testResultHtml = '';
     renderSettingsView(container, ctx);
   };
 
   const readTranslatorForm = () => {
-    const patch = { provider: providerSelect.value };
+    const patch = {
+      provider: providerSelect.value,
+      explicitMyMemory: providerSelect.value === 'mymemory'
+    };
     const gk = container.querySelector('#set-gemini-key');
     const gm = container.querySelector('#set-gemini-model');
     const oe = container.querySelector('#set-openai-endpoint');
@@ -284,7 +295,7 @@ export async function renderSettingsView(container, ctx) {
   container.querySelector('#translator-settings-form').onsubmit = (e) => {
     e.preventDefault();
     readTranslatorForm();
-    ctx.showStatus('Configuration du moteur de traduction enregistrée localement.', 'success');
+    ctx.showStatus('Moteur de traduction enregistré.', 'success');
     renderSettingsView(container, ctx);
   };
 
@@ -315,19 +326,17 @@ export async function renderSettingsView(container, ctx) {
     renderSettingsView(container, ctx);
   };
 
-  // --- Événements Proxy CORS ---
   container.querySelector('#proxy-settings-form').onsubmit = (e) => {
     e.preventDefault();
     const proxyVal = container.querySelector('#set-cors-proxy').value.trim();
-    saveSettings({ corsProxyUrl: proxyVal });
-    ctx.showStatus(proxyVal ? 'Proxy CORS personnel enregistré.' : 'Proxy CORS vidé (mode direct).', 'success');
+    saveSettings({ corsProxyUrl: proxyVal, explicitEmptyProxy: !proxyVal });
+    ctx.showStatus(proxyVal ? 'Proxy CORS personnel enregistré.' : 'Proxy CORS vidé.', 'success');
     renderSettingsView(container, ctx);
   };
 
-  // --- Événements Sauvegarde / Restauration JSON ---
   container.querySelector('#backup-export-btn').onclick = async () => {
     await exportDatabaseJson(loadSettings());
-    ctx.showStatus('Sauvegarde JSON complète téléchargée.', 'success');
+    ctx.showStatus('Sauvegarde JSON téléchargée.', 'success');
   };
 
   const importInput = container.querySelector('#backup-import-input');
@@ -350,7 +359,7 @@ export async function renderSettingsView(container, ctx) {
       }
       await ctx.refreshGlobalCounters();
       ctx.showStatus(
-        `Restauration (${mode === 'replace' ? 'remplacement' : 'fusion'}) réussie : ${(parsed.articles || []).length} articles, ${(parsed.annotations || []).length} annotations.`,
+        `Restauration réussie : ${(parsed.articles || []).length} articles, ${(parsed.annotations || []).length} annotations.`,
         'success'
       );
       renderSettingsView(container, ctx);
@@ -367,6 +376,6 @@ export async function renderSettingsView(container, ctx) {
     for (const ann of samples.annotations) await saveAnnotation(ann);
     for (const feed of samples.feeds) await saveFeed(feed);
     await ctx.refreshGlobalCounters();
-    ctx.showStatus('Articles de démonstration et flux RSS par défaut rechargés.', 'success');
+    ctx.showStatus('Catalogue initial et 16 flux RSS rechargés.', 'success');
   };
 }

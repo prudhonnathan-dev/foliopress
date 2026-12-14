@@ -30,6 +30,13 @@ export const DEFAULT_RSS_FEEDS = [
     enabled: true
   },
   {
+    id: 'feed_guardian_longread',
+    name: 'The Guardian — Long Read',
+    url: 'https://www.theguardian.com/news/series/the-long-read/rss',
+    category: 'Grand format',
+    enabled: true
+  },
+  {
     id: 'feed_bbc_world',
     name: 'BBC News — World',
     url: 'https://feeds.bbci.co.uk/news/world/rss.xml',
@@ -58,24 +65,59 @@ export const DEFAULT_RSS_FEEDS = [
     enabled: true
   },
   {
-    id: 'feed_economist_leaders',
-    name: 'The Economist — Leaders',
-    url: 'https://www.economist.com/leaders/rss.xml',
-    category: 'Analyse',
+    id: 'feed_npr_business',
+    name: 'NPR — Business',
+    url: 'https://feeds.npr.org/1006/rss.xml',
+    category: 'Économie (US)',
     enabled: true
   },
   {
-    id: 'feed_economist_finance',
-    name: 'The Economist — Finance & Economics',
-    url: 'https://www.economist.com/finance-and-economics/rss.xml',
+    id: 'feed_france24_en',
+    name: 'France 24 — English',
+    url: 'https://www.france24.com/en/rss',
+    category: 'Europe & Monde',
+    enabled: true
+  },
+  {
+    id: 'feed_aljazeera_en',
+    name: 'Al Jazeera — English',
+    url: 'https://www.aljazeera.com/xml/rss/all.xml',
+    category: 'International',
+    enabled: true
+  },
+  {
+    id: 'feed_conversation_uk',
+    name: 'The Conversation — UK',
+    url: 'https://theconversation.com/uk/articles.atom',
+    category: 'Analyses',
+    enabled: true
+  },
+  {
+    id: 'feed_dw_world',
+    name: 'Deutsche Welle — World',
+    url: 'https://rss.dw.com/xml/rss-en-world',
+    category: 'Europe & Monde',
+    enabled: true
+  },
+  {
+    id: 'feed_arstechnica',
+    name: 'Ars Technica',
+    url: 'https://feeds.arstechnica.com/arstechnica/index',
+    category: 'Tech & Science',
+    enabled: true
+  },
+  {
+    id: 'feed_cnbc_world',
+    name: 'CNBC — World Economy',
+    url: 'https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100727362',
     category: 'Finance',
     enabled: true
   },
   {
-    id: 'feed_ft_home',
-    name: 'Financial Times — World',
-    url: 'https://www.ft.com/world?format=rss',
-    category: 'Finance & Monde',
+    id: 'feed_economist_leaders',
+    name: 'The Economist — Leaders',
+    url: 'https://www.economist.com/leaders/rss.xml',
+    category: 'Éditoriaux',
     enabled: true
   }
 ];

@@ -45,8 +45,18 @@ export const DEFAULT_SETTINGS = {
   marginPreset: 'medium',       // 'narrow' | 'medium' | 'wide'
   defaultCategory: 'vocab',     // 'vocab' | 'idiom' | 'discourse'
 
+  // Mode d'affichage de la traduction française dans le lecteur ('en' | 'bilingual' | 'fr')
+  readerLangMode: 'en',
+
+  // Kiosque en direct : actualisation automatique & affichage des titres en français
+  autoRefreshNews: true,
+  lastNewsRefreshAt: 0,
+  showFrenchHeadlines: false,
+
   // Moteur de traduction EN -> FR (100 % côté client)
-  provider: 'mymemory',         // 'gemini' | 'openai' | 'mymemory'
+  // 'auto' utilise Google Translate gratuit (rapide, sans clé) avec repli MyMemory,
+  // ou Gemini / OpenAI dès qu'une clé est configurée.
+  provider: 'free',             // 'gemini' | 'openai' | 'free' | 'mymemory'
   geminiApiKey: '',
   geminiModel: 'gemini-2.5-flash',
   openaiApiKey: '',
@@ -70,7 +80,16 @@ export function loadSettings() {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw);
-    return { ...DEFAULT_SETTINGS, ...parsed };
+    const merged = { ...DEFAULT_SETTINGS, ...parsed };
+    // Migrer silencieusement l'ancien défaut 'mymemory' sans clé vers le mode 'free' plus fiable
+    if (merged.provider === 'mymemory' && !parsed.explicitMyMemory) {
+      merged.provider = 'free';
+    }
+    // Assurer que les sessions déjà ouvertes avant le déploiement du Worker récupèrent le proxy
+    if (!String(merged.corsProxyUrl || '').trim() && !parsed.explicitEmptyProxy) {
+      merged.corsProxyUrl = DEFAULT_SETTINGS.corsProxyUrl;
+    }
+    return merged;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -109,9 +128,8 @@ export function applyVisualSettings(settings) {
   const lineHeight = Math.min(2.0, Math.max(1.4, Number(settings.lineHeight) || 1.65));
   const marginObj = MARGIN_PRESETS[settings.marginPreset] || MARGIN_PRESETS.medium;
 
-  // Sur petit écran (< 640px), réduire légèrement les marges pour préserver la lisibilité
-  const isCompactViewport = window.innerWidth < 640;
-  const effectiveMargin = isCompactViewport ? Math.min(marginObj.px, 28) : marginObj.px;
+  const isCompactViewport = window.innerWidth < 680;
+  const effectiveMargin = isCompactViewport ? Math.min(marginObj.px, 24) : marginObj.px;
 
   root.style.setProperty('--reader-font-size', `${fontSize}px`);
   root.style.setProperty('--reader-line-height', String(lineHeight));
@@ -119,7 +137,7 @@ export function applyVisualSettings(settings) {
 
   const quickBtn = document.getElementById('quick-theme-btn');
   if (quickBtn) {
-    quickBtn.textContent = settings.theme === 'bw' ? 'N&B pur' : 'Couleur';
+    quickBtn.textContent = settings.theme === 'bw' ? 'N&B' : 'Couleur';
   }
 }
 
@@ -158,7 +176,7 @@ export function getSourceTintClass(sourceName) {
 }
 
 /**
- * Formate une date ISO/timestamp en français concis (ex. "13 déc. 2026").
+ * Formate une date ISO/timestamp en français concis (ex. "14 déc. 2026").
  */
 export function formatDateFr(value) {
   if (!value) return '—';
@@ -169,6 +187,24 @@ export function formatDateFr(value) {
     month: 'short',
     year: 'numeric'
   });
+}
+
+/**
+ * Formate une date relative concise pour les actualités en direct (ex. "Il y a 2 h", "Aujourd’hui 08:40").
+ */
+export function formatRelativeTimeFr(value) {
+  if (!value) return 'Récent';
+  const ts = typeof value === 'number' ? value : Date.parse(value);
+  if (Number.isNaN(ts)) return 'Récent';
+  const diffMin = Math.max(0, Math.round((Date.now() - ts) / 60000));
+  if (diffMin < 2) return 'À l’instant';
+  if (diffMin < 60) return `Il y a ${diffMin} min`;
+  const diffHours = Math.round(diffMin / 60);
+  if (diffHours < 24) return `Il y a ${diffHours} h`;
+  const diffDays = Math.round(diffHours / 24);
+  if (diffDays === 1) return 'Hier';
+  if (diffDays < 7) return `Il y a ${diffDays} j`;
+  return formatDateFr(ts);
 }
 
 /**

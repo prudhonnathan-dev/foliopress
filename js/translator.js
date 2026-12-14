@@ -1,9 +1,10 @@
 /**
- * FolioPress — Moteur de traduction contextuelle EN → FR (100 % côté client).
- * - Fournisseurs IA : Google Gemini API & Endpoint compatible OpenAI (clé dans localStorage)
- * - Prompt système strictement calibré presse anglophone → français, sortie JSON structurée
- * - Secours gratuit sans clé : API MyMemory (en|fr) avec avertissement explicite + lemmatisation locale
- * - Cache local IndexedDB + traitement automatique de la file hors-ligne au retour réseau.
+ * FolioPress — Moteur de traduction EN → FR (100 % côté client) :
+ * 1. Expressions & mots dans leur contexte (Gemini, OpenAI-compatible, ou mode gratuit fiable Google Translate + secours MyMemory)
+ * 2. Traduction de phrases complètes en français (bouton Phrase FR dans le lecteur)
+ * 3. Traduction de paragraphes / articles entiers en français (Mode Bilingue EN+FR et Mode FR)
+ * 4. Traduction rapide par lots des titres d'actualité (Kiosque en direct)
+ * 5. Cache local IndexedDB & traitement automatique de la file hors-ligne.
  */
 
 import {
@@ -16,7 +17,6 @@ import {
 } from './db.js';
 import { createId } from './state.js';
 
-// Prompt système strictement optimisé pour la presse anglophone → français
 const PRESS_SYSTEM_PROMPT = [
   'Tu es un traducteur éditorial senior spécialisé dans la presse anglophone (The Economist, Financial Times, The Guardian, NYT, BBC) vers le français.',
   'On te fournit une expression anglaise sélectionnée et la phrase journalistique exacte d’où elle est tirée.',
@@ -28,7 +28,6 @@ const PRESS_SYSTEM_PROMPT = [
   '}'
 ].join('\n');
 
-// Table légère des verbes irréguliers fréquents dans la presse pour le secours sans clé
 const IRREGULAR_VERBS = {
   began: 'to begin', begun: 'to begin',
   broke: 'to break', broken: 'to break',
@@ -63,9 +62,6 @@ const IRREGULAR_VERBS = {
   wrote: 'to write', written: 'to write'
 };
 
-/**
- * Empreinte simple et rapide pour indexer le cache de traduction par phrase.
- */
 function quickHash(text) {
   let h = 2166136261;
   const s = String(text || '');
@@ -77,7 +73,7 @@ function quickHash(text) {
 }
 
 /**
- * Heuristique légère de forme canonique anglaise (utilisée pour le secours MyMemory).
+ * Heuristique légère de forme canonique anglaise (utilisée hors IA).
  */
 export function guessCanonicalForm(expression) {
   const clean = String(expression || '').trim();
@@ -86,7 +82,6 @@ export function guessCanonicalForm(expression) {
   const parts = clean.split(/\s+/);
   const firstLower = parts[0].toLowerCase().replace(/[’']s$/, '');
 
-  // Phrasal verb probable (2-3 mots dont le premier est un verbe irrégulier ou en -ed/-ing)
   if (IRREGULAR_VERBS[firstLower]) {
     if (parts.length > 1) {
       return `${IRREGULAR_VERBS[firstLower]} ${parts.slice(1).join(' ').toLowerCase()}`;
@@ -95,7 +90,6 @@ export function guessCanonicalForm(expression) {
   }
 
   if (parts.length > 1) {
-    // Forme multi-mots : normaliser simplement en minuscules
     if (/ed$/.test(firstLower) && firstLower.length > 4) {
       const stem = firstLower.endsWith('ied')
         ? `${firstLower.slice(0, -3)}y`
@@ -105,13 +99,9 @@ export function guessCanonicalForm(expression) {
     return clean.toLowerCase();
   }
 
-  // Mot unique
   const word = firstLower;
   if (word.endsWith('ies') && word.length > 4) return `${word.slice(0, -3)}y`;
-  if (word.endsWith('ing') && word.length > 5) {
-    const base = word.slice(0, -3);
-    return `to ${base}`;
-  }
+  if (word.endsWith('ing') && word.length > 5) return `to ${word.slice(0, -3)}`;
   if (word.endsWith('ed') && word.length > 4) {
     const base = word.endsWith('ied') ? `${word.slice(0, -3)}y` : word.slice(0, -2);
     return `to ${base}`;
@@ -122,9 +112,6 @@ export function guessCanonicalForm(expression) {
   return word;
 }
 
-/**
- * Parse robustement le JSON renvoyé par un LLM (tolère d'éventuels blocs ```json).
- */
 function parseStructuredJson(rawText, fallbackExpression) {
   const trimmed = String(rawText || '').trim();
   let candidate = trimmed;
@@ -162,49 +149,39 @@ export function resolveActiveProvider(settings) {
   if (settings.provider === 'openai' && String(settings.openaiApiKey || '').trim()) {
     return 'openai';
   }
-  return 'mymemory';
+  if (settings.provider === 'mymemory') {
+    return 'mymemory';
+  }
+  return 'free';
 }
 
-/**
- * Appel Google Gemini API (JSON natif).
- */
-async function callGemini(expression, sentence, settings) {
+/* ==========================================================================
+   FOURNISSEURS IA (Gemini & OpenAI-compatible)
+   ========================================================================== */
+
+async function callGeminiExpression(expression, sentence, settings) {
   const apiKey = String(settings.geminiApiKey || '').trim();
   const model = String(settings.geminiModel || 'gemini-2.5-flash').trim();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-  const userPrompt = `Expression anglaise : "${expression}"\nPhrase d'article : "${sentence}"`;
 
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: PRESS_SYSTEM_PROMPT }]
-      },
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: userPrompt }]
-        }
-      ],
-      generationConfig: {
-        temperature: 0.1,
-        responseMimeType: 'application/json'
-      }
+      systemInstruction: { parts: [{ text: PRESS_SYSTEM_PROMPT }] },
+      contents: [{ role: 'user', parts: [{ text: `Expression anglaise : "${expression}"\nPhrase d'article : "${sentence}"` }] }],
+      generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
     })
   });
 
   if (!res.ok) {
     const errBody = await res.text().catch(() => '');
-    throw new Error(`Erreur Gemini (${res.status}) : ${errBody.slice(0, 140) || res.statusText}`);
+    throw new Error(`Erreur Gemini (${res.status}) : ${errBody.slice(0, 120) || res.statusText}`);
   }
 
   const data = await res.json();
   const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) {
-    throw new Error('Réponse Gemini vide.');
-  }
+  if (!text) throw new Error('Réponse Gemini vide.');
 
   return {
     ...parseStructuredJson(text, expression),
@@ -214,16 +191,13 @@ async function callGemini(expression, sentence, settings) {
   };
 }
 
-/**
- * Appel Endpoint compatible OpenAI (OpenAI, Mistral, Groq, OpenRouter, serveur local...).
- */
-async function callOpenAICompatible(expression, sentence, settings) {
+async function callOpenAIExpression(expression, sentence, settings) {
   const apiKey = String(settings.openaiApiKey || '').trim();
   const endpoint = String(settings.openaiEndpoint || 'https://api.openai.com/v1/chat/completions').trim();
   const model = String(settings.openaiModel || 'gpt-4o-mini').trim();
   const userPrompt = `Expression anglaise : "${expression}"\nPhrase d'article : "${sentence}"`;
 
-  const makeRequest = (useResponseFormat) => fetch(endpoint, {
+  const makeReq = (withJsonFormat) => fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -232,7 +206,7 @@ async function callOpenAICompatible(expression, sentence, settings) {
     body: JSON.stringify({
       model,
       temperature: 0.1,
-      ...(useResponseFormat ? { response_format: { type: 'json_object' } } : {}),
+      ...(withJsonFormat ? { response_format: { type: 'json_object' } } : {}),
       messages: [
         { role: 'system', content: PRESS_SYSTEM_PROMPT },
         { role: 'user', content: userPrompt }
@@ -240,22 +214,17 @@ async function callOpenAICompatible(expression, sentence, settings) {
     })
   });
 
-  let res = await makeRequest(true);
-  // Certains endpoints compatibles n'acceptent pas response_format : nouvel essai simple
-  if (res.status === 400) {
-    res = await makeRequest(false);
-  }
+  let res = await makeReq(true);
+  if (res.status === 400) res = await makeReq(false);
 
   if (!res.ok) {
     const errBody = await res.text().catch(() => '');
-    throw new Error(`Erreur API OpenAI (${res.status}) : ${errBody.slice(0, 140) || res.statusText}`);
+    throw new Error(`Erreur API OpenAI (${res.status}) : ${errBody.slice(0, 120) || res.statusText}`);
   }
 
   const data = await res.json();
   const text = data?.choices?.[0]?.message?.content;
-  if (!text) {
-    throw new Error('Réponse API OpenAI vide.');
-  }
+  if (!text) throw new Error('Réponse API OpenAI vide.');
 
   return {
     ...parseStructuredJson(text, expression),
@@ -265,14 +234,64 @@ async function callOpenAICompatible(expression, sentence, settings) {
   };
 }
 
+/* ==========================================================================
+   FOURNISSEURS GRATUITS SANS CLÉ (Google Translate direct CORS + Repli MyMemory)
+   ========================================================================== */
+
 /**
- * Secours gratuit sans clé API : MyMemory (en|fr).
+ * Appel direct à l'endpoint public Google Translate (supporte CORS `ACAO: *` depuis le navigateur).
+ * Renvoie la traduction principale et les variantes dictionnaire (`dt=bd`) si disponibles.
  */
-async function callMyMemory(expression) {
-  const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(expression)}&langpair=en|fr`;
+async function callGoogleTranslateFree(text) {
+  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fr&dt=t&dt=bd&q=${encodeURIComponent(text)}`;
+  const res = await fetch(url, { method: 'GET' });
+  if (!res.ok) {
+    throw new Error(`Google Translate HTTP ${res.status}`);
+  }
+
+  const data = await res.json();
+  const segments = Array.isArray(data?.[0]) ? data[0] : [];
+  const mainTranslation = segments.map((seg) => (seg && seg[0] ? seg[0] : '')).join('').trim();
+  if (!mainTranslation) {
+    throw new Error('Réponse de traduction vide.');
+  }
+
+  // Extraire éventuellement la nature grammaticale et 2 synonymes depuis dt=bd
+  let nuance = '';
+  if (Array.isArray(data?.[1]) && data[1].length > 0) {
+    const firstDict = data[1][0];
+    const posMap = {
+      noun: 'Nom',
+      verb: 'Verbe',
+      adjective: 'Adjectif',
+      adverb: 'Adverbe',
+      preposition: 'Préposition',
+      conjunction: 'Conjonction',
+      pronoun: 'Pronom'
+    };
+    const pos = posMap[String(firstDict?.[0] || '').toLowerCase()] || '';
+    const alts = Array.isArray(firstDict?.[1])
+      ? firstDict[1]
+          .filter((w) => w && w.toLowerCase() !== mainTranslation.toLowerCase())
+          .slice(0, 2)
+      : [];
+    const parts = [];
+    if (pos) parts.push(pos);
+    if (alts.length) parts.push(`aussi : ${alts.join(', ')}`);
+    nuance = parts.join(' · ');
+  }
+
+  return { text: mainTranslation, nuance };
+}
+
+/**
+ * Repli gratuit secondaire : MyMemory (en|fr).
+ */
+async function callMyMemoryFree(text) {
+  const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|fr`;
   const res = await fetch(url, { method: 'GET' });
   if (res.status === 429) {
-    throw new Error('Quota public MyMemory atteint (429). Mettez en file ou ajoutez une clé Gemini/OpenAI dans Paramètres.');
+    throw new Error('Quota public MyMemory atteint (429).');
   }
   if (!res.ok) {
     throw new Error(`Erreur MyMemory (${res.status}).`);
@@ -280,23 +299,47 @@ async function callMyMemory(expression) {
 
   const data = await res.json();
   const rawTrans = String(data?.responseData?.translatedText || '').trim();
-  if (!rawTrans) {
-    throw new Error('Traduction MyMemory indisponible.');
+  if (!rawTrans) throw new Error('Traduction MyMemory indisponible.');
+  return { text: rawTrans, nuance: '' };
+}
+
+/**
+ * Traduit une expression en mode gratuit sans clé (Google Translate direct + repli MyMemory).
+ */
+async function callFreeExpression(expression, preferMyMemory = false) {
+  if (!preferMyMemory) {
+    try {
+      const gtx = await callGoogleTranslateFree(expression);
+      return {
+        traduction_fr: gtx.text,
+        forme_canonique: guessCanonicalForm(expression),
+        nuance: gtx.nuance || 'Traduction directe gratuite (ajoutez une clé IA pour plus de nuances)',
+        provider: 'free',
+        providerLabel: 'Gratuit EN→FR',
+        isFallback: true
+      };
+    } catch {
+      // Basculer silencieusement sur MyMemory si Google Translate est momentanément indisponible
+    }
   }
 
+  const mm = await callMyMemoryFree(expression);
   return {
-    traduction_fr: rawTrans,
+    traduction_fr: mm.text,
     forme_canonique: guessCanonicalForm(expression),
-    nuance: 'Mode secours sans clé (hors contexte) — ajoutez une clé IA dans Paramètres',
+    nuance: 'Mode secours MyMemory (hors contexte)',
     provider: 'mymemory',
     providerLabel: 'Secours MyMemory',
     isFallback: true
   };
 }
 
+/* ==========================================================================
+   API PRINCIPALE : EXPRESSION, PHRASE & TEXTES LONGS (BILINGUE / FR)
+   ========================================================================== */
+
 /**
  * Traduit une expression anglaise dans son contexte phrastique vers le français.
- * Utilise le cache local IndexedDB si disponible, même hors-ligne.
  */
 export async function translateExpression({ expression, sentence, settings, skipCache = false }) {
   const cleanExpr = String(expression || '').trim();
@@ -304,7 +347,6 @@ export async function translateExpression({ expression, sentence, settings, skip
   const activeProvider = resolveActiveProvider(settings);
   const cacheKey = `${activeProvider}::${cleanExpr.toLowerCase()}::${quickHash(cleanSentence)}`;
 
-  // 1. Vérifier d'abord le cache local (instantané et disponible hors-ligne)
   if (!skipCache) {
     try {
       const cached = await getCachedTranslation(cacheKey);
@@ -320,11 +362,10 @@ export async function translateExpression({ expression, sentence, settings, skip
         };
       }
     } catch {
-      // Ignorer une erreur de lecture cache et continuer vers le réseau
+      // Continuer vers le réseau
     }
   }
 
-  // 2. Hors-ligne avéré -> signaler pour basculer sur "Mettre en file d'attente"
   if (!navigator.onLine) {
     return {
       offline: true,
@@ -332,23 +373,20 @@ export async function translateExpression({ expression, sentence, settings, skip
     };
   }
 
-  // 3. Appel au fournisseur actif
   try {
     let result;
     if (activeProvider === 'gemini') {
-      result = await callGemini(cleanExpr, cleanSentence, settings);
+      result = await callGeminiExpression(cleanExpr, cleanSentence, settings);
     } else if (activeProvider === 'openai') {
-      result = await callOpenAICompatible(cleanExpr, cleanSentence, settings);
+      result = await callOpenAIExpression(cleanExpr, cleanSentence, settings);
+    } else if (activeProvider === 'mymemory') {
+      result = await callFreeExpression(cleanExpr, true);
     } else {
-      result = await callMyMemory(cleanExpr);
+      result = await callFreeExpression(cleanExpr, false);
     }
 
-    // Mémoriser dans le cache local IndexedDB
     try {
-      await setCachedTranslation({
-        key: cacheKey,
-        ...result
-      });
+      await setCachedTranslation({ key: cacheKey, ...result });
     } catch {
       // Cache optionnel
     }
@@ -367,8 +405,203 @@ export async function translateExpression({ expression, sentence, settings, skip
 }
 
 /**
+ * Traduit une phrase ou un paragraphe anglais entier en français (avec cache IndexedDB).
+ * Utilisé pour le bouton « Phrase FR », le mode « Bilingue EN+FR » et le mode « Français ».
+ */
+export async function translateParagraphToFrench(text, settings) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+
+  const activeProvider = resolveActiveProvider(settings);
+  const cacheKey = `para::${activeProvider}::${quickHash(clean)}`;
+
+  try {
+    const cached = await getCachedTranslation(cacheKey);
+    if (cached && cached.traduction_fr) {
+      return cached.traduction_fr;
+    }
+  } catch {
+    // Continuer
+  }
+
+  if (!navigator.onLine) {
+    throw new Error('Connexion requise pour traduire un nouveau passage en français.');
+  }
+
+  let translated = '';
+
+  // Utiliser Gemini / OpenAI si configuré, sinon Google Translate gratuit direct (très fluide sur paragraphes)
+  if (activeProvider === 'gemini') {
+    try {
+      const apiKey = String(settings.geminiApiKey || '').trim();
+      const model = String(settings.geminiModel || 'gemini-2.5-flash').trim();
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: 'Traduis fidèlement ce passage de presse anglophone en français journalistique naturel et fluide. Réponds uniquement par la traduction française.' }]
+          },
+          contents: [{ role: 'user', parts: [{ text: clean }] }],
+          generationConfig: { temperature: 0.1 }
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        translated = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      }
+    } catch {
+      translated = '';
+    }
+  } else if (activeProvider === 'openai') {
+    try {
+      const apiKey = String(settings.openaiApiKey || '').trim();
+      const endpoint = String(settings.openaiEndpoint || 'https://api.openai.com/v1/chat/completions').trim();
+      const model = String(settings.openaiModel || 'gpt-4o-mini').trim();
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          messages: [
+            { role: 'system', content: 'Traduis fidèlement ce passage de presse anglophone en français journalistique naturel. Réponds uniquement par la traduction.' },
+            { role: 'user', content: clean }
+          ]
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        translated = String(data?.choices?.[0]?.message?.content || '').trim();
+      }
+    } catch {
+      translated = '';
+    }
+  }
+
+  if (!translated) {
+    try {
+      const gtx = await callGoogleTranslateFree(clean);
+      translated = gtx.text;
+    } catch {
+      const mm = await callMyMemoryFree(clean.slice(0, 480));
+      translated = mm.text;
+    }
+  }
+
+  if (translated) {
+    try {
+      await setCachedTranslation({ key: cacheKey, traduction_fr: translated });
+    } catch {
+      // Cache optionnel
+    }
+  }
+
+  return translated;
+}
+
+/**
+ * Traduit un lot de courts textes (paragraphes d'un article ou titres d'actualité)
+ * en regroupant proprement par paquets pour minimiser les appels réseau et la latence.
+ */
+export async function translateBatchToFrench(texts, settings, onProgress = () => {}) {
+  const results = new Array(texts.length).fill('');
+  const pendingIndices = [];
+  const activeProvider = resolveActiveProvider(settings);
+
+  // 1. Servir immédiatement tout ce qui est déjà dans le cache IndexedDB
+  for (let i = 0; i < texts.length; i += 1) {
+    const clean = String(texts[i] || '').replace(/\s+/g, ' ').trim();
+    if (!clean) {
+      results[i] = '';
+      continue;
+    }
+    const cacheKey = `para::${activeProvider}::${quickHash(clean)}`;
+    try {
+      const cached = await getCachedTranslation(cacheKey);
+      if (cached && cached.traduction_fr) {
+        results[i] = cached.traduction_fr;
+        continue;
+      }
+    } catch {
+      // Ignorer
+    }
+    pendingIndices.push(i);
+  }
+
+  if (pendingIndices.length === 0) {
+    return results;
+  }
+
+  if (!navigator.onLine) {
+    throw new Error('Connexion Internet requise pour générer les traductions françaises.');
+  }
+
+  // 2. Regrouper par paquets d'environ 1200 caractères avec un séparateur sûr
+  const SEPARATOR = '\n§§§\n';
+  const batches = [];
+  let currentBatch = [];
+  let currentLen = 0;
+
+  for (const idx of pendingIndices) {
+    const clean = String(texts[idx] || '').replace(/\s+/g, ' ').trim();
+    if (currentBatch.length > 0 && (currentLen + clean.length > 1200 || currentBatch.length >= 6)) {
+      batches.push(currentBatch);
+      currentBatch = [];
+      currentLen = 0;
+    }
+    currentBatch.push({ idx, text: clean });
+    currentLen += clean.length + SEPARATOR.length;
+  }
+  if (currentBatch.length) batches.push(currentBatch);
+
+  let doneCount = texts.length - pendingIndices.length;
+
+  for (let b = 0; b < batches.length; b += 1) {
+    const batch = batches[b];
+    onProgress({ done: doneCount, total: texts.length });
+
+    let batchMapped = false;
+    if (batch.length > 1) {
+      try {
+        const joined = batch.map((item) => item.text).join(SEPARATOR);
+        const joinedFr = await translateParagraphToFrench(joined, settings);
+        const split = joinedFr.split(/\s*§§§\s*/);
+        if (split.length === batch.length) {
+          for (let k = 0; k < batch.length; k += 1) {
+            const tr = split[k].trim();
+            results[batch[k].idx] = tr;
+            const cacheKey = `para::${activeProvider}::${quickHash(batch[k].text)}`;
+            setCachedTranslation({ key: cacheKey, traduction_fr: tr }).catch(() => {});
+          }
+          batchMapped = true;
+        }
+      } catch {
+        batchMapped = false;
+      }
+    }
+
+    // Repli élément par élément si le séparateur a été altéré
+    if (!batchMapped) {
+      for (const item of batch) {
+        try {
+          results[item.idx] = await translateParagraphToFrench(item.text, settings);
+        } catch {
+          results[item.idx] = '';
+        }
+      }
+    }
+
+    doneCount += batch.length;
+    onProgress({ done: doneCount, total: texts.length });
+  }
+
+  return results;
+}
+
+/**
  * Traite automatiquement toute la file hors-ligne dès le retour de la connexion.
- * Convertit chaque élément traduit en annotation persistée dans l'article correspondant.
  */
 export async function processOfflineQueue(settings, onProgress = () => {}) {
   const items = await getAllQueueItems();
@@ -416,13 +649,11 @@ export async function processOfflineQueue(settings, onProgress = () => {}) {
         lastError: res?.error || 'Échec de traduction'
       });
       failed += 1;
-      // Si la connexion vient de retomber, interrompre proprement la boucle
       if (!navigator.onLine) break;
     }
 
-    // Courte pause entre requêtes pour respecter les quotas API gratuits
     if (i < total - 1) {
-      await new Promise((r) => setTimeout(r, 260));
+      await new Promise((r) => setTimeout(r, 220));
     }
   }
 

@@ -20,11 +20,20 @@ const KNOWN_SOURCES = {
   'apnews.com': 'Associated Press',
   'newyorker.com': 'The New Yorker',
   'politico.com': 'Politico',
-  'politico.eu': 'Politico Europe'
+  'politico.eu': 'Politico Europe',
+  'france24.com': 'France 24',
+  'aljazeera.com': 'Al Jazeera',
+  'theconversation.com': 'The Conversation',
+  'dw.com': 'Deutsche Welle',
+  'arstechnica.com': 'Ars Technica',
+  'cnbc.com': 'CNBC'
 };
 
-const NEGATIVE_PATTERN = /comment|meta|footer|footnote|header|menu|nav|breadcrumb|share|social|newsletter|subscribe|promo|advert|ad-|ads-|banner|cookie|popup|modal|paywall|sidebar|related|recommend|trending|outbrain|taboola|sponsor/i;
+const NEGATIVE_PATTERN = /comment|meta|footer|footnote|header|menu|nav|breadcrumb|share|social|newsletter|subscribe|promo|advert|ad-|ads-|banner|cookie|popup|modal|paywall|sidebar|related|recommend|trending|outbrain|taboola|sponsor|most-viewed|more-on/i;
 const POSITIVE_PATTERN = /article|body|content|entry|main|page|post|story|text|prose|editorial/i;
+
+// Phrases parasites récurrentes des grands sites d'actualité (Guardian, BBC, NPR, etc.)
+const BOILERPLATE_LINE_RE = /^(sign up (to|for) |skip past newsletter|after newsletter promotion|explore more on these topics|reuse this content|related topics|more on this story|top stories|elsewhere on the bbc|follow bbc news|watch:|listen:|most viewed|advertisement|subscribe to |get our free |read more:|share this article|copyright ©|all rights reserved|photograph:|image source,|image caption,)/i;
 
 /**
  * Construit l'URL finale en appliquant le proxy CORS configuré s'il existe.
@@ -90,11 +99,14 @@ export function extractArticleFromHtml(htmlString, sourceUrl = '') {
   const docTitle = doc.querySelector('title')?.textContent || '';
   const title = cleanHeadline(h1Text || ogTitle || twitterTitle || docTitle, source) || 'Article importé';
 
-  const author =
-    doc.querySelector('meta[name="author"]')?.getAttribute('content') ||
-    doc.querySelector('meta[property="article:author"]')?.getAttribute('content') ||
-    doc.querySelector('[rel="author"]')?.textContent ||
-    '';
+  const rawAuthorCandidates = [
+    doc.querySelector('meta[name="author"]')?.getAttribute('content'),
+    doc.querySelector('[rel="author"]')?.textContent,
+    doc.querySelector('meta[property="article:author"]')?.getAttribute('content')
+  ];
+  const author = rawAuthorCandidates
+    .map((v) => String(v || '').replace(/\s+/g, ' ').trim())
+    .find((v) => v && !/^https?:\/\//i.test(v)) || '';
 
   // 2. Suppression des balises non éditoriales
   const junkSelectors = [
@@ -179,6 +191,7 @@ export function extractArticleFromHtml(htmlString, sourceUrl = '') {
     const clean = (el.textContent || '').replace(/\s+/g, ' ').trim();
     if (!clean) continue;
     if (clean.toLowerCase() === title.toLowerCase()) continue;
+    if (BOILERPLATE_LINE_RE.test(clean)) continue;
 
     // Ignorer les petits parasites de fin de page ("Sign up", "Share", etc.)
     if (el.tagName === 'P' && clean.length < 25 && !/[.!?]$/.test(clean)) continue;

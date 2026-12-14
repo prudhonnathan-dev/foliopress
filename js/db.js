@@ -1,15 +1,16 @@
 /**
  * FolioPress — Couche de persistance 100 % locale via IndexedDB.
- * Stores : articles, annotations, queue (file hors-ligne), feeds (RSS), translationCache.
+ * Stores : articles, annotations, queue (file hors-ligne), feeds (RSS),
+ *          translationCache, liveItems (cache du kiosque d'actualités en direct).
  */
 
 const DB_NAME = 'FolioPressDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise = null;
 
 /**
- * Ouvre (ou initialise) la base IndexedDB locale.
+ * Ouvre (ou met à jour) la base IndexedDB locale.
  */
 export function openDB() {
   if (dbPromise) return dbPromise;
@@ -46,6 +47,12 @@ export function openDB() {
 
       if (!db.objectStoreNames.contains('translationCache')) {
         db.createObjectStore('translationCache', { keyPath: 'key' });
+      }
+
+      if (!db.objectStoreNames.contains('liveItems')) {
+        const liveItems = db.createObjectStore('liveItems', { keyPath: 'id' });
+        liveItems.createIndex('publishedAt', 'publishedAt', { unique: false });
+        liveItems.createIndex('source', 'source', { unique: false });
       }
     };
 
@@ -84,7 +91,7 @@ async function withStore(storeName, mode, callback) {
 }
 
 /* ==========================================================================
-   ARTICLES
+   ARTICLES (Bibliothèque locale permanente)
    ========================================================================== */
 
 export async function getAllArticles() {
@@ -94,6 +101,12 @@ export async function getAllArticles() {
 
 export async function getArticle(id) {
   return withStore('articles', 'readonly', (s) => s.get(id));
+}
+
+export async function findArticleByUrl(url) {
+  if (!url) return null;
+  const all = await getAllArticles();
+  return all.find((a) => a.url && a.url === url) || null;
 }
 
 export async function saveArticle(article) {
@@ -148,6 +161,34 @@ export async function deleteArticleCascade(articleId) {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+}
+
+/* ==========================================================================
+   KIOSQUE D'ACTUALITÉS EN DIRECT (liveItems)
+   ========================================================================== */
+
+export async function getAllLiveItems() {
+  const items = await withStore('liveItems', 'readonly', (s) => s.getAll());
+  return items.sort((a, b) => (b.publishedAt || b.fetchedAt || 0) - (a.publishedAt || a.fetchedAt || 0));
+}
+
+export async function replaceLiveItems(items) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('liveItems', 'readwrite');
+    const store = tx.objectStore('liveItems');
+    store.clear();
+    for (const item of items) {
+      if (item && item.id) store.put(item);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function updateLiveItem(item) {
+  await withStore('liveItems', 'readwrite', (s) => s.put(item));
+  return item;
 }
 
 /* ==========================================================================

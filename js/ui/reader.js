@@ -1,10 +1,9 @@
 /**
- * FolioPress — Vue Lecture Paginée (Zéro Scroll) & Sélection intelligente Tap-to-Select.
- * - Pagination DOM réelle sans ligne coupée
- * - Tap 1 mot / Tap 2e mot dans la même phrase pour étendre (phrasal verbs, idiomes)
- * - Bandeau inférieur fixe (hauteur constante, zéro clignotement)
- * - Navigation : bords gauche/droite, boutons Précédent/Suivant, clavier/boutons volume BOOX
- * - Mode hors-ligne : mise en file d'attente locale et traduction différée en 1 clic.
+ * FolioPress — Vue Lecture Paginée (Zéro Scroll), Mode Bilingue EN/FR & Tap-to-Select.
+ * - Bascule instantanée EN | EN+FR (bilingue paragraphe par paragraphe) | FR (français intégral)
+ * - Traductions d'article mises en cache dans IndexedDB pour relecture 100 % hors-ligne
+ * - Tap 1 mot / 2e tap dans la même phrase pour étendre + bouton « Phrase FR » dans le bandeau
+ * - Bandeau inférieur à hauteur constante sans rognage (portrait & paysage BOOX).
  */
 
 import {
@@ -28,16 +27,17 @@ import {
   saveSettings
 } from '../state.js';
 import { extractExpressionByRange } from '../tokenizer.js';
-import { translateExpression } from '../translator.js';
+import {
+  translateBatchToFrench,
+  translateExpression,
+  translateParagraphToFrench
+} from '../translator.js';
 
 let activeSession = null;
 let keyHandler = null;
 let resizeHandler = null;
 let resizeTimer = null;
 
-/**
- * Libère proprement les écouteurs globaux en quittant la vue lecture.
- */
 export function unmountReaderView() {
   if (keyHandler) {
     window.removeEventListener('keydown', keyHandler);
@@ -56,9 +56,9 @@ export function unmountReaderView() {
 }
 
 /**
- * Monte la vue lecture pour un article donné.
+ * Monte la vue lecture pour un article donné (optionnellement directement en mode bilingue EN+FR).
  */
-export async function renderReaderView(container, articleId, ctx) {
+export async function renderReaderView(container, articleId, ctx, options = {}) {
   unmountReaderView();
 
   const article = await getArticle(articleId);
@@ -74,6 +74,7 @@ export async function renderReaderView(container, articleId, ctx) {
   ]);
 
   const settings = loadSettings();
+  const initialLangMode = options.langMode || 'en';
 
   activeSession = {
     container,
@@ -84,8 +85,11 @@ export async function renderReaderView(container, articleId, ctx) {
     pages: [],
     currentPageIndex: 0,
     anchorWordIndex: article.lastWordIndex || 0,
+    langMode: initialLangMode, // 'en' | 'bilingual' | 'fr'
+    translatingArticle: false,
+    articleTranslateStatus: '',
     typoOpen: false,
-    selection: null, // { start, end, anchor, sentenceIndex, expression, sentence, category, status, result, savedId, queuedId, error }
+    selection: null,
     requestSeq: 0,
     defaultCategory: settings.defaultCategory || 'vocab'
   };
@@ -93,20 +97,25 @@ export async function renderReaderView(container, articleId, ctx) {
   buildReaderShell();
   repaginateKeepingPosition(article.lastWordIndex || 0);
   bindGlobalReaderEvents();
+
+  // Si ouvert directement en mode bilingue / FR, lancer la traduction si nécessaire
+  if (initialLangMode !== 'en') {
+    await ensureArticleFrenchTranslations();
+  }
 }
 
 /**
- * Construit la structure statique de la vue lecture (topbar, scène zéro-scroll, bandeau fixe).
+ * Construit la structure fixe de la vue lecture (topbar avec sélecteur EN|EN+FR|FR, scène, dock).
  */
 function buildReaderShell() {
-  const { container, article, annotations } = activeSession;
+  const { container, article, annotations, langMode } = activeSession;
   const tint = getSourceTintClass(article.source);
 
   container.innerHTML = `
     <div class="reader-root">
       <header class="reader-topbar">
         <div class="reader-topbar-left">
-          <button type="button" class="btn btn-sm" id="reader-back-btn">← Bibliothèque</button>
+          <button type="button" class="btn btn-sm" id="reader-back-btn">← Retour</button>
         </div>
 
         <div class="reader-topbar-center">
@@ -115,6 +124,11 @@ function buildReaderShell() {
         </div>
 
         <div class="reader-topbar-right">
+          <div class="lang-seg" role="group" aria-label="Mode de langue de lecture">
+            <button type="button" class="lang-seg-btn ${langMode === 'en' ? 'is-active' : ''}" data-lang-mode="en" title="Anglais original">EN</button>
+            <button type="button" class="lang-seg-btn ${langMode === 'bilingual' ? 'is-active' : ''}" data-lang-mode="bilingual" title="Bilingue Anglais + Français">EN+FR</button>
+            <button type="button" class="lang-seg-btn ${langMode === 'fr' ? 'is-active' : ''}" data-lang-mode="fr" title="Traduction française">FR</button>
+          </div>
           <button type="button" class="btn btn-accent-yellow btn-sm" id="reader-vocab-btn">
             Vocab. (<span id="reader-vocab-count">${annotations.length}</span>)
           </button>
@@ -136,7 +150,7 @@ function buildReaderShell() {
         <div id="dock-translation-panel" class="dock-translation-panel"></div>
 
         <div class="dock-nav-bar">
-          <button type="button" class="btn btn-sm" id="reader-prev-btn">← Précédent</button>
+          <button type="button" class="btn btn-sm" id="reader-prev-btn">← Préc.</button>
 
           <div class="dock-page-center">
             <span id="reader-page-label" class="dock-page-label">Page 1 / 1</span>
@@ -145,13 +159,12 @@ function buildReaderShell() {
             </div>
           </div>
 
-          <button type="button" class="btn btn-sm" id="reader-next-btn">Suivant →</button>
+          <button type="button" class="btn btn-sm" id="reader-next-btn">Suiv. →</button>
         </div>
       </footer>
     </div>
   `;
 
-  // Liaison des contrôles principaux
   container.querySelector('#reader-back-btn').onclick = () => {
     activeSession.ctx.navigate('library');
   };
@@ -165,29 +178,29 @@ function buildReaderShell() {
     renderTypoDrawer();
   };
 
+  container.querySelectorAll('[data-lang-mode]').forEach((btn) => {
+    btn.onclick = () => switchLangMode(btn.dataset.langMode);
+  });
+
   container.querySelector('#edge-prev-btn').onclick = () => goToPage(activeSession.currentPageIndex - 1);
   container.querySelector('#edge-next-btn').onclick = () => goToPage(activeSession.currentPageIndex + 1);
   container.querySelector('#reader-prev-btn').onclick = () => goToPage(activeSession.currentPageIndex - 1);
   container.querySelector('#reader-next-btn').onclick = () => goToPage(activeSession.currentPageIndex + 1);
 
-  // Délégation des taps sur la page (Tap-to-Select sur un mot ou navigation bord gauche/droit)
   const pageEl = container.querySelector('#reader-page');
   pageEl.onclick = (event) => {
-    // Fermer le tiroir typographie si ouvert au clic sur la page
     if (activeSession.typoOpen) {
       activeSession.typoOpen = false;
       renderTypoDrawer();
       return;
     }
 
-    // Actions de la carte de fin d'article
     const actionBtn = event.target.closest('[data-action]');
     if (actionBtn) {
       handleEndCardAction(actionBtn.dataset.action);
       return;
     }
 
-    // Tap sur un mot cliquable
     const wordEl = event.target.closest('.w[data-wi]');
     if (wordEl) {
       const wi = Number(wordEl.dataset.wi);
@@ -196,20 +209,137 @@ function buildReaderShell() {
       return;
     }
 
-    // Tap sur zone libre de la page : tiers gauche -> Précédent, tiers droit -> Suivant
+    // Tap zone libre gauche/droite pour tourner les pages
     const rect = pageEl.getBoundingClientRect();
     const relX = (event.clientX - rect.left) / Math.max(1, rect.width);
-    if (relX < 0.3) {
+    if (relX < 0.28) {
       goToPage(activeSession.currentPageIndex - 1);
-    } else if (relX > 0.7) {
+    } else if (relX > 0.72) {
       goToPage(activeSession.currentPageIndex + 1);
     }
   };
 }
 
 /**
- * Gère les boutons de la carte de fin d'article.
+ * Met à jour l'état visuel du sélecteur EN | EN+FR | FR.
  */
+function updateLangSwitchButtons() {
+  if (!activeSession) return;
+  activeSession.container.querySelectorAll('[data-lang-mode]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.langMode === activeSession.langMode);
+    btn.disabled = activeSession.translatingArticle;
+  });
+}
+
+/**
+ * Bascule entre Anglais original, Bilingue EN+FR et Français intégral.
+ */
+async function switchLangMode(nextMode) {
+  if (!activeSession || activeSession.translatingArticle) return;
+  if (activeSession.langMode === nextMode) return;
+
+  activeSession.langMode = nextMode;
+  saveSettings({ readerLangMode: nextMode });
+  updateLangSwitchButtons();
+
+  if (nextMode === 'en') {
+    repaginateKeepingPosition();
+    return;
+  }
+
+  // Vérifier si toutes les traductions françaises de l'article sont déjà en cache
+  const blocks = activeSession.article.blocks || [];
+  const existingMap = activeSession.article.translationsFr || {};
+  const hasAll = blocks.every((b) => Boolean(existingMap[b.blockIndex]));
+
+  if (hasAll && activeSession.article.titleFr) {
+    repaginateKeepingPosition();
+    return;
+  }
+
+  await ensureArticleFrenchTranslations();
+}
+
+/**
+ * Traduit tous les paragraphes manquants de l'article en français et les sauvegarde dans IndexedDB.
+ */
+async function ensureArticleFrenchTranslations() {
+  if (!activeSession || activeSession.translatingArticle) return;
+
+  const { article } = activeSession;
+  const blocks = article.blocks || [];
+  const existingMap = { ...(article.translationsFr || {}) };
+
+  const textsToTranslate = [];
+  const keys = [];
+
+  if (!article.titleFr) {
+    textsToTranslate.push(article.title);
+    keys.push('__TITLE__');
+  }
+
+  for (const b of blocks) {
+    if (!existingMap[b.blockIndex]) {
+      const plain = (b.tokens || []).map((t) => t.text).join('').replace(/\s+/g, ' ').trim();
+      if (plain) {
+        textsToTranslate.push(plain);
+        keys.push(b.blockIndex);
+      }
+    }
+  }
+
+  if (textsToTranslate.length === 0) {
+    repaginateKeepingPosition();
+    return;
+  }
+
+  activeSession.translatingArticle = true;
+  activeSession.articleTranslateStatus = `Traduction française de l’article : 0 / ${textsToTranslate.length}…`;
+  updateLangSwitchButtons();
+  renderDockPanel();
+
+  try {
+    const settings = loadSettings();
+    const translatedList = await translateBatchToFrench(textsToTranslate, settings, ({ done, total }) => {
+      if (!activeSession) return;
+      activeSession.articleTranslateStatus = `Traduction française de l’article : ${done} / ${total}…`;
+      renderDockPanel();
+    });
+
+    if (!activeSession) return;
+
+    let titleFr = article.titleFr || '';
+    for (let i = 0; i < keys.length; i += 1) {
+      const tr = translatedList[i];
+      if (!tr) continue;
+      if (keys[i] === '__TITLE__') {
+        titleFr = tr;
+      } else {
+        existingMap[keys[i]] = tr;
+      }
+    }
+
+    article.titleFr = titleFr;
+    article.translationsFr = existingMap;
+    await updateArticleProgress(article.id, { titleFr, translationsFr: existingMap });
+
+    activeSession.translatingArticle = false;
+    activeSession.articleTranslateStatus = '';
+    updateLangSwitchButtons();
+    repaginateKeepingPosition();
+  } catch (err) {
+    if (!activeSession) return;
+    activeSession.translatingArticle = false;
+    activeSession.articleTranslateStatus = err.message || 'Traduction française indisponible hors-ligne.';
+    // Revenir à EN si aucune traduction n'est disponible
+    if (Object.keys(existingMap).length === 0) {
+      activeSession.langMode = 'en';
+    }
+    updateLangSwitchButtons();
+    repaginateKeepingPosition();
+  }
+}
+
 async function handleEndCardAction(action) {
   if (!activeSession) return;
   const { article, ctx } = activeSession;
@@ -227,9 +357,6 @@ async function handleEndCardAction(action) {
   }
 }
 
-/**
- * Recalcule toute la pagination en préservant la position de lecture (mot ancre).
- */
 function repaginateKeepingPosition(overrideWordIndex = null) {
   if (!activeSession) return;
   const stageEl = activeSession.container.querySelector('#reader-stage');
@@ -244,16 +371,18 @@ function repaginateKeepingPosition(overrideWordIndex = null) {
   activeSession.pages = paginateArticle(
     activeSession.article,
     stageEl,
-    activeSession.annotations.length
+    activeSession.annotations.length,
+    {
+      langMode: activeSession.langMode,
+      translationsFr: activeSession.article.translationsFr || {},
+      titleFr: activeSession.article.titleFr || ''
+    }
   );
 
   const targetPageIndex = findPageIndexForWord(activeSession.pages, anchor);
   goToPage(targetPageIndex, { persist: false });
 }
 
-/**
- * Affiche instantanément une page précise et applique surlignages + progression.
- */
 function goToPage(index, { persist = true } = {}) {
   if (!activeSession || !activeSession.pages.length) return;
 
@@ -265,7 +394,6 @@ function goToPage(index, { persist = true } = {}) {
     activeSession.anchorWordIndex = page.startWordIndex;
   }
 
-  // Rendu instantané du contenu de la page
   const pageEl = activeSession.container.querySelector('#reader-page');
   pageEl.innerHTML = '';
   const frag = document.createDocumentFragment();
@@ -274,7 +402,6 @@ function goToPage(index, { persist = true } = {}) {
   }
   pageEl.appendChild(frag);
 
-  // Mettre à jour le compteur vocabulaire sur la carte fin d'article si présente
   const endVocabEl = pageEl.querySelector('[data-end-vocab-count]');
   if (endVocabEl) {
     endVocabEl.textContent = String(activeSession.annotations.length);
@@ -289,9 +416,6 @@ function goToPage(index, { persist = true } = {}) {
   }
 }
 
-/**
- * Met à jour le numéro de page, la barre statique et l'état des boutons Précédent / Suivant.
- */
 function updatePaginationBar() {
   if (!activeSession) return;
   const { container, currentPageIndex, pages } = activeSession;
@@ -310,9 +434,6 @@ function updatePaginationBar() {
   if (nextBtn) nextBtn.disabled = currentPageIndex >= total - 1;
 }
 
-/**
- * Enregistre la position de lecture et le statut dans IndexedDB.
- */
 async function persistReadingProgress() {
   if (!activeSession) return;
   const { article, currentPageIndex, pages, anchorWordIndex } = activeSession;
@@ -339,10 +460,6 @@ async function persistReadingProgress() {
   });
 }
 
-/**
- * Applique instantanément les surlignages sauvegardés, les éléments en file d'attente
- * et la sélection active sur les mots et séparateurs de la page visible.
- */
 function applyHighlightsAndSelection() {
   if (!activeSession) return;
   const pageEl = activeSession.container.querySelector('#reader-page');
@@ -350,7 +467,6 @@ function applyHighlightsAndSelection() {
 
   const { annotations, queueItems, selection } = activeSession;
 
-  // Nettoyer les classes existantes sur la page courante
   pageEl.querySelectorAll('.w, .sep').forEach((el) => {
     el.classList.remove(
       'hl-vocab', 'hl-idiom', 'hl-discourse', 'hl-queued',
@@ -358,7 +474,6 @@ function applyHighlightsAndSelection() {
     );
   });
 
-  // Fonction utilitaire pour marquer une plage [start..end] dans le DOM de la page
   const markRange = (start, end, className, isDiscourse = false) => {
     const blocks = pageEl.querySelectorAll('.reader-block');
     for (const block of blocks) {
@@ -402,40 +517,24 @@ function applyHighlightsAndSelection() {
   if (endVocabEl) endVocabEl.textContent = String(annotations.length);
 }
 
-/**
- * Cherche si une plage [start, end] correspond déjà à une annotation sauvegardée.
- */
 function findMatchingAnnotation(start, end) {
   return activeSession.annotations.find(
     (ann) => ann.startWordIndex === start && ann.endWordIndex === end
   ) || null;
 }
 
-/**
- * Cherche si un mot seul appartient à une annotation multi-mots déjà sauvegardée
- * (pratique : 1 tap sur un mot déjà surligné rouvre directement l'annotation entière !).
- */
 function findAnnotationContainingWord(wi) {
   return activeSession.annotations.find(
     (ann) => wi >= ann.startWordIndex && wi <= ann.endWordIndex
   ) || null;
 }
 
-/**
- * Cherche si une plage est déjà en file d'attente hors-ligne.
- */
 function findMatchingQueueItem(start, end) {
   return activeSession.queueItems.find(
     (q) => q.startWordIndex === start && q.endWordIndex === end
   ) || null;
 }
 
-/**
- * Mécanique Tap-to-Select :
- * - 1 tap sur un mot : sélectionne le mot et lance la traduction contextuelle EN -> FR
- * - 2e tap dans la même phrase : étend la sélection à toute l'expression entre A et B
- * - Tap sur un mot déjà sélectionné : annule la sélection.
- */
 async function handleWordTap(wi, si) {
   if (!activeSession) return;
   const prev = activeSession.selection;
@@ -445,18 +544,14 @@ async function handleWordTap(wi, si) {
   let anchor = wi;
 
   if (prev && prev.sentenceIndex === si) {
-    // Tap sur un mot déjà dans la sélection active -> annule la sélection
     if (wi >= prev.start && wi <= prev.end) {
       clearSelection();
       return;
     }
-    // Tap sur un second mot dans la même phrase -> étend l'expression de A à B
     anchor = prev.anchor;
     start = Math.min(anchor, wi);
     end = Math.max(anchor, wi);
   } else {
-    // Nouvelle sélection : si le mot tapé fait déjà partie d'une expression sauvegardée,
-    // sélectionner l'expression sauvegardée complète pour pouvoir la consulter/supprimer d'un coup
     const existingSpan = findAnnotationContainingWord(wi);
     if (existingSpan && existingSpan.sentenceIndex === si) {
       start = existingSpan.startWordIndex;
@@ -479,6 +574,8 @@ async function handleWordTap(wi, si) {
       sentenceIndex: si,
       expression: existingAnn.expression,
       sentence: existingAnn.sentence,
+      sentenceFr: '',
+      loadingSentenceFr: false,
       category: existingAnn.category || 'vocab',
       status: 'ready',
       savedId: existingAnn.id,
@@ -505,6 +602,8 @@ async function handleWordTap(wi, si) {
       sentenceIndex: si,
       expression: existingQueue.expression,
       sentence: existingQueue.sentence,
+      sentenceFr: '',
+      loadingSentenceFr: false,
       category: existingQueue.category || 'vocab',
       status: 'queued',
       savedId: null,
@@ -517,7 +616,6 @@ async function handleWordTap(wi, si) {
     return;
   }
 
-  // Lancer la traduction contextuelle EN -> FR
   const reqId = ++activeSession.requestSeq;
   activeSession.selection = {
     start,
@@ -526,6 +624,8 @@ async function handleWordTap(wi, si) {
     sentenceIndex: si,
     expression,
     sentence,
+    sentenceFr: '',
+    loadingSentenceFr: false,
     category: activeSession.defaultCategory,
     status: 'loading',
     savedId: null,
@@ -540,7 +640,6 @@ async function handleWordTap(wi, si) {
   const settings = loadSettings();
   const res = await translateExpression({ expression, sentence, settings });
 
-  // Ignorer si l'utilisateur a entre-temps tapé ailleurs ou quitté la lecture
   if (!activeSession || activeSession.requestSeq !== reqId || !activeSession.selection) {
     return;
   }
@@ -559,9 +658,6 @@ async function handleWordTap(wi, si) {
   renderDockPanel();
 }
 
-/**
- * Annule la sélection active et remet le bandeau au repos.
- */
 function clearSelection() {
   if (!activeSession) return;
   activeSession.requestSeq += 1;
@@ -570,32 +666,49 @@ function clearSelection() {
   renderDockPanel();
 }
 
-/**
- * Rendu du bandeau inférieur fixe de traduction (hauteur strictement constante).
- */
 function renderDockPanel() {
   if (!activeSession) return;
   const panel = activeSession.container.querySelector('#dock-translation-panel');
   if (!panel) return;
 
-  const { selection, queueItems } = activeSession;
+  const { selection, queueItems, translatingArticle, articleTranslateStatus, langMode } = activeSession;
 
-  // État repos : aucune expression sélectionnée
-  if (!selection) {
-    const queueCount = queueItems.length;
+  if (translatingArticle) {
     panel.innerHTML = `
       <div class="dock-idle">
         <div class="dock-idle-copy">
-          <div class="dock-idle-title">Traduction contextuelle Anglais → Français</div>
-          <div class="dock-idle-hint">
-            1 tap sur un mot pour traduire · 2e tap dans la même phrase pour étendre (phrasal verbs, idiomes) · Bords gauche/droite pour tourner la page.
-          </div>
+          <div class="dock-idle-title">[ ${escapeHtml(articleTranslateStatus || 'Traduction française en cours…')} ]</div>
+          <div class="dock-idle-hint">Les paragraphes traduits sont mis en cache localement pour rester lisibles hors-ligne.</div>
         </div>
-        ${queueCount > 0 ? `
-          <button type="button" class="btn btn-accent-coral btn-sm" id="dock-process-queue-btn">
-            Traduire la file (${queueCount})
-          </button>
-        ` : ''}
+      </div>
+    `;
+    return;
+  }
+
+  if (!selection) {
+    const queueCount = queueItems.length;
+    const modeHint = langMode === 'fr'
+      ? 'Mode Français intégral actif · Basculez sur « EN » ou « EN+FR » en haut pour annoter des mots anglais.'
+      : '1 tap sur un mot pour traduire · 2e tap dans la même phrase pour étendre · Bouton « EN+FR » en haut pour voir la traduction complète.';
+
+    panel.innerHTML = `
+      <div class="dock-idle">
+        <div class="dock-idle-copy">
+          <div class="dock-idle-title">${articleTranslateStatus ? escapeHtml(articleTranslateStatus) : 'Traduction contextuelle Anglais → Français'}</div>
+          <div class="dock-idle-hint">${escapeHtml(modeHint)}</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-shrink:0; flex-wrap:wrap;">
+          ${queueCount > 0 ? `
+            <button type="button" class="btn btn-accent-coral btn-sm" id="dock-process-queue-btn">
+              Traduire la file (${queueCount})
+            </button>
+          ` : ''}
+          ${langMode === 'en' ? `
+            <button type="button" class="btn btn-accent-blue btn-sm" id="dock-quick-bilingual-btn">
+              Voir en bilingue EN+FR
+            </button>
+          ` : ''}
+        </div>
       </div>
     `;
 
@@ -606,10 +719,14 @@ function renderDockPanel() {
         await reloadSessionAnnotations();
       };
     }
+
+    const biBtn = panel.querySelector('#dock-quick-bilingual-btn');
+    if (biBtn) {
+      biBtn.onclick = () => switchLangMode('bilingual');
+    }
     return;
   }
 
-  // État actif : expression sélectionnée
   const res = selection.result;
   const showCanonical =
     res?.forme_canonique &&
@@ -620,55 +737,54 @@ function renderDockPanel() {
   let providerTag = '';
 
   if (selection.status === 'loading') {
-    translationLine = 'Traduction contextuelle en cours…';
-    nuanceLine = 'Analyse de la phrase journalistique (EN → FR)';
+    translationLine = 'Traduction en cours…';
+    nuanceLine = 'Analyse de l’expression anglaise (EN → FR)';
   } else if (selection.status === 'offline') {
     translationLine = 'Hors connexion — traduction différée disponible';
     nuanceLine = selection.error;
     providerTag = 'Hors-ligne';
   } else if (selection.status === 'queued') {
     translationLine = 'En file d’attente hors-ligne';
-    nuanceLine = 'L’expression et sa phrase complète seront traduites dès le retour du réseau.';
+    nuanceLine = 'L’expression et sa phrase complète seront traduites au retour du réseau.';
     providerTag = 'En file';
   } else if (selection.status === 'error') {
-    translationLine = 'Traduction impossible pour le moment';
+    translationLine = 'Traduction indisponible pour le moment';
     nuanceLine = selection.error;
     providerTag = 'Erreur';
   } else if (res) {
     translationLine = res.traduction_fr;
-    nuanceLine = res.nuance || 'Contexte vérifié sur la phrase complète';
-    if (res.isFallback) {
-      providerTag = 'Secours MyMemory (sans clé)';
-    } else if (res.providerLabel) {
-      providerTag = res.providerLabel;
-    }
+    nuanceLine = selection.sentenceFr
+      ? `Phrase FR : « ${selection.sentenceFr} »`
+      : (selection.loadingSentenceFr
+          ? 'Traduction de la phrase complète en cours…'
+          : (res.nuance || 'Touchez « Phrase FR » pour traduire toute la phrase'));
+    providerTag = res.providerLabel || '';
   }
 
-  // Bouton d'action principal selon l'état
   let primaryActionHtml = '';
   if (selection.savedId) {
-    primaryActionHtml = `<button type="button" class="btn btn-danger btn-sm" id="dock-delete-btn">Supprimer</button>`;
+    primaryActionHtml = `<button type="button" class="btn btn-danger btn-sm" id="dock-delete-btn">Suppr.</button>`;
   } else if (selection.queuedId) {
-    primaryActionHtml = `<button type="button" class="btn btn-danger btn-sm" id="dock-unqueue-btn">Retirer file</button>`;
+    primaryActionHtml = `<button type="button" class="btn btn-danger btn-sm" id="dock-unqueue-btn">Retirer</button>`;
   } else if (selection.status === 'offline' || selection.status === 'error') {
-    primaryActionHtml = `<button type="button" class="btn btn-accent-coral btn-sm" id="dock-queue-btn">Mettre en file d’attente</button>`;
+    primaryActionHtml = `<button type="button" class="btn btn-accent-coral btn-sm" id="dock-queue-btn">+ File</button>`;
   } else if (selection.status === 'ready') {
-    primaryActionHtml = `<button type="button" class="btn btn-primary btn-sm" id="dock-save-btn">+ Sauvegarder</button>`;
+    primaryActionHtml = `<button type="button" class="btn btn-primary btn-sm" id="dock-save-btn">+ Sauver</button>`;
   } else {
-    primaryActionHtml = `<button type="button" class="btn btn-sm" disabled>Patientez…</button>`;
+    primaryActionHtml = `<button type="button" class="btn btn-sm" disabled>…</button>`;
   }
 
   panel.innerHTML = `
     <div class="dock-active">
       <div class="dock-result-col">
         <div class="dock-expr-row">
-          <span class="dock-expr" title="${escapeHtml(selection.expression)}">${escapeHtml(selection.expression)}</span>
+          <span class="dock-expr">${escapeHtml(selection.expression)}</span>
           ${showCanonical ? `<span class="dock-canonical">${escapeHtml(res.forme_canonique)}</span>` : ''}
-        </div>
-        <div class="dock-translation" title="${escapeHtml(translationLine)}">${escapeHtml(translationLine)}</div>
-        <div class="dock-nuance-row">
           ${providerTag ? `<span class="dock-provider-tag">${escapeHtml(providerTag)}</span>` : ''}
-          <span class="dock-nuance" title="${escapeHtml(nuanceLine)}">${escapeHtml(nuanceLine)}</span>
+        </div>
+        <div class="dock-translation">${escapeHtml(translationLine)}</div>
+        <div class="dock-nuance-row">
+          <span class="dock-nuance">${escapeHtml(nuanceLine)}</span>
         </div>
       </div>
 
@@ -684,6 +800,9 @@ function renderDockPanel() {
           `).join('')}
         </div>
         <div class="dock-btn-row">
+          <button type="button" class="btn btn-accent-blue btn-sm" id="dock-sentence-fr-btn" ${selection.loadingSentenceFr ? 'disabled' : ''}>
+            Phrase FR
+          </button>
           ${primaryActionHtml}
           <button type="button" class="btn btn-compact" id="dock-close-btn" aria-label="Annuler la sélection">×</button>
         </div>
@@ -691,7 +810,6 @@ function renderDockPanel() {
     </div>
   `;
 
-  // Changement de catégorie/couleur
   panel.querySelectorAll('.cat-btn').forEach((btn) => {
     btn.onclick = async () => {
       const nextCat = btn.dataset.cat;
@@ -699,7 +817,6 @@ function renderDockPanel() {
       activeSession.defaultCategory = nextCat;
       saveSettings({ defaultCategory: nextCat });
 
-      // Si déjà sauvegardée, mettre immédiatement à jour la catégorie dans IndexedDB
       if (selection.savedId) {
         const idx = activeSession.annotations.findIndex((a) => a.id === selection.savedId);
         if (idx !== -1) {
@@ -714,7 +831,31 @@ function renderDockPanel() {
     };
   });
 
-  // Sauvegarder l'annotation
+  // Traduction en 1 clic de la phrase anglaise complète
+  const sentenceFrBtn = panel.querySelector('#dock-sentence-fr-btn');
+  if (sentenceFrBtn) {
+    sentenceFrBtn.onclick = async () => {
+      if (!selection || selection.loadingSentenceFr) return;
+      selection.loadingSentenceFr = true;
+      renderDockPanel();
+      try {
+        const tr = await translateParagraphToFrench(selection.sentence, loadSettings());
+        if (activeSession?.selection === selection) {
+          selection.sentenceFr = tr || 'Traduction indisponible.';
+        }
+      } catch (err) {
+        if (activeSession?.selection === selection) {
+          selection.sentenceFr = err.message || 'Impossible de traduire la phrase.';
+        }
+      } finally {
+        if (activeSession?.selection === selection) {
+          selection.loadingSentenceFr = false;
+          renderDockPanel();
+        }
+      }
+    };
+  }
+
   const saveBtn = panel.querySelector('#dock-save-btn');
   if (saveBtn) {
     saveBtn.onclick = async () => {
@@ -743,7 +884,6 @@ function renderDockPanel() {
     };
   }
 
-  // Supprimer une annotation déjà sauvegardée
   const delBtn = panel.querySelector('#dock-delete-btn');
   if (delBtn) {
     delBtn.onclick = async () => {
@@ -756,7 +896,6 @@ function renderDockPanel() {
     };
   }
 
-  // Mettre en file d'attente hors-ligne
   const queueBtn = panel.querySelector('#dock-queue-btn');
   if (queueBtn) {
     queueBtn.onclick = async () => {
@@ -784,7 +923,6 @@ function renderDockPanel() {
     };
   }
 
-  // Retirer de la file d'attente
   const unqueueBtn = panel.querySelector('#dock-unqueue-btn');
   if (unqueueBtn) {
     unqueueBtn.onclick = async () => {
@@ -798,16 +936,12 @@ function renderDockPanel() {
     };
   }
 
-  // Annuler la sélection
   const closeBtn = panel.querySelector('#dock-close-btn');
   if (closeBtn) {
     closeBtn.onclick = clearSelection;
   }
 }
 
-/**
- * Recharge les annotations et la file de l'article courant après traitement de la file.
- */
 async function reloadSessionAnnotations() {
   if (!activeSession) return;
   const [annotations, queueItems] = await Promise.all([
@@ -820,9 +954,6 @@ async function reloadSessionAnnotations() {
   renderDockPanel();
 }
 
-/**
- * Tiroir de réglages typographiques rapides (taille, interligne, marges, mode N&B).
- */
 function renderTypoDrawer() {
   if (!activeSession) return;
   const drawer = activeSession.container.querySelector('#reader-typo-drawer');
@@ -918,9 +1049,6 @@ function renderTypoDrawer() {
   });
 }
 
-/**
- * Écoute clavier, boutons volume BOOX et changement d'orientation / redimensionnement.
- */
 function bindGlobalReaderEvents() {
   keyHandler = (event) => {
     if (!activeSession) return;
@@ -947,7 +1075,6 @@ function bindGlobalReaderEvents() {
     if (resizeTimer) clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       if (!activeSession) return;
-      // Réappliquer les marges adaptées à la largeur courante puis repaginer
       saveSettings({});
       repaginateKeepingPosition();
     }, 120);

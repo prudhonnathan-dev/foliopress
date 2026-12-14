@@ -1,11 +1,23 @@
 /**
  * FolioPress — Moteur de pagination DOM réelle (Zéro Scroll, Zéro ligne coupée).
- * Mesure précisément la hauteur disponible entre l'en-tête et le bandeau inférieur fixe,
- * découpe chaque paragraphe au mot exact sur les frontières d'espaces, et conserve la
- * position de lecture exacte lors des changements de police, marges ou orientation.
+ * Supporte 3 modes d'affichage paginés :
+ * - 'en'        : Lecture originale anglaise (mots cliquables Tap-to-Select)
+ * - 'bilingual' : Lecture bilingue EN + FR paragraphe par paragraphe (mots anglais toujours cliquables)
+ * - 'fr'        : Lecture intégrale en français (même pagination zéro-scroll).
  */
 
 import { escapeHtml, formatDateFr, getSourceTintClass } from './state.js';
+
+/**
+ * Découpe un texte français simple en tokens mot/espace pour la pagination exacte ligne-à-ligne.
+ */
+function tokenizePlainFrench(text) {
+  const parts = String(text || '').split(/(\s+)/).filter(Boolean);
+  return parts.map((chunk) => ({
+    kind: /^\s+$/.test(chunk) ? 'sep' : 'frword',
+    text: chunk
+  }));
+}
 
 /**
  * Regroupe les tokens d'un bloc en grappes insécables (mot + ponctuation collée)
@@ -24,22 +36,16 @@ function buildBreakableClusters(tokens) {
       }
       clusters.push({ tokens: [tok], isSpace: true });
     } else if (tok.kind === 'sep' && /\s/.test(tok.text)) {
-      // Séparateur mixte (ex. ", " ou ". ") : attacher la ponctuation au cluster précédent, puis espace
       const match = tok.text.match(/^(\S+)(\s+)([\s\S]*)$/);
       if (match) {
-        if (match[1]) {
-          current.push({ ...tok, text: match[1] });
-        }
+        if (match[1]) current.push({ ...tok, text: match[1] });
         if (current.length) {
           clusters.push({ tokens: current, isSpace: false });
           current = [];
         }
         clusters.push({ tokens: [{ ...tok, text: match[2] }], isSpace: true });
-        if (match[3]) {
-          current.push({ ...tok, text: match[3] });
-        }
+        if (match[3]) current.push({ ...tok, text: match[3] });
       } else {
-        // Commence par un espace (ex. " —")
         const leadMatch = tok.text.match(/^(\s+)([\s\S]+)$/);
         if (leadMatch) {
           if (current.length) {
@@ -65,7 +71,7 @@ function buildBreakableClusters(tokens) {
 }
 
 /**
- * Construit le nœud DOM d'un élément de page (en-tête, bloc texte ou carte de fin).
+ * Construit le nœud DOM d'un élément de page (en-tête, bloc anglais, bloc français ou carte fin).
  */
 export function renderPageItemElement(item) {
   if (item.type === 'article-header') {
@@ -77,12 +83,19 @@ export function renderPageItemElement(item) {
     if (item.createdAt) metaParts.push(formatDateFr(item.createdAt));
     if (item.wordCount) metaParts.push(`${item.wordCount} mots`);
 
+    const isFrOnly = item.langMode === 'fr' && item.titleFr;
+    const isBilingual = item.langMode === 'bilingual' && item.titleFr;
+
     header.innerHTML = `
       <div class="reader-header-meta">
         <span class="source-pill ${tint}">${escapeHtml(item.source || 'Presse anglophone')}</span>
+        ${item.langMode === 'bilingual' ? '<span class="badge badge-idiom">Bilingue EN + FR</span>' : ''}
+        ${item.langMode === 'fr' ? '<span class="badge badge-vocab">Traduction FR</span>' : ''}
         ${item.status === 'read' ? '<span class="badge badge-discourse">Lu</span>' : ''}
       </div>
-      <h1 class="reader-h1">${escapeHtml(item.title)}</h1>
+      <h1 class="reader-h1">${escapeHtml(isFrOnly ? item.titleFr : item.title)}</h1>
+      ${isBilingual ? `<p class="reader-h1-fr">${escapeHtml(item.titleFr)}</p>` : ''}
+      ${isFrOnly ? `<p class="reader-h1-orig">${escapeHtml(item.title)}</p>` : ''}
       ${metaParts.length ? `<p class="reader-byline">${metaParts.join(' · ')}</p>` : ''}
     `;
     return header;
@@ -92,7 +105,7 @@ export function renderPageItemElement(item) {
     const card = document.createElement('aside');
     card.className = 'reader-end-card';
     card.innerHTML = `
-      <h2 class="reader-end-card-title">Fin de l'article</h2>
+      <h2 class="reader-end-card-title">Fin de l’article</h2>
       <p class="reader-end-card-sub">
         Vous avez atteint la dernière page. Consultez votre bilan contextuel ou exportez vos expressions vers Anki / PDF.
       </p>
@@ -101,11 +114,22 @@ export function renderPageItemElement(item) {
           Voir le bilan &amp; exporter (<span data-end-vocab-count>${item.annotationCount ?? 0}</span>)
         </button>
         <button type="button" class="btn" data-action="mark-read-back">
-          Marquer comme lu &amp; Bibliothèque
+          Marquer comme lu &amp; Retour
         </button>
       </div>
     `;
     return card;
+  }
+
+  if (item.type === 'fr-block') {
+    const el = document.createElement('p');
+    el.className = `reader-block reader-block-fr reader-block-fr-${item.originalType || 'p'}`;
+    if (item.continuedAfter) el.classList.add('is-continued-after');
+    if (item.continuedBefore) el.classList.add('is-continued-before');
+    if (item.isFrOnly) el.classList.add('is-fr-only');
+
+    el.textContent = item.tokens.map((t) => t.text).join('');
+    return el;
   }
 
   const tagMap = {
@@ -119,6 +143,7 @@ export function renderPageItemElement(item) {
   el.className = `reader-block reader-block-${item.type || 'p'}`;
   if (item.continuedAfter) el.classList.add('is-continued-after');
   if (item.continuedBefore) el.classList.add('is-continued-before');
+  if (item.hasFrFollowing) el.classList.add('has-fr-following');
 
   const frag = document.createDocumentFragment();
   for (const tok of item.tokens) {
@@ -146,6 +171,10 @@ function computeWordBounds(items) {
   let endWordIndex = null;
 
   for (const item of items) {
+    if (item.anchorStartWordIndex != null) {
+      if (startWordIndex === null) startWordIndex = item.anchorStartWordIndex;
+      endWordIndex = item.anchorEndWordIndex ?? item.anchorStartWordIndex;
+    }
     if (!item.tokens) continue;
     for (const tok of item.tokens) {
       if (tok.kind === 'word') {
@@ -158,52 +187,109 @@ function computeWordBounds(items) {
 }
 
 /**
+ * Calcule le premier et dernier wordIndex d'un bloc anglais pour préserver la position
+ * même lors du basculement EN <-> Bilingue <-> FR.
+ */
+function getBlockWordRange(block) {
+  let first = null;
+  let last = null;
+  for (const tok of block.tokens || []) {
+    if (tok.kind === 'word') {
+      if (first === null) first = tok.wi;
+      last = tok.wi;
+    }
+  }
+  return { first, last };
+}
+
+/**
  * Paginateur principal : découpe un article en pages fixes exactement ajustées
  * à la hauteur disponible de `stageEl` sans jamais couper une ligne en deux.
  */
-export function paginateArticle(article, stageEl, annotationCount = 0) {
+export function paginateArticle(article, stageEl, annotationCount = 0, options = {}) {
+  const {
+    langMode = 'en',          // 'en' | 'bilingual' | 'fr'
+    translationsFr = {},      // { [blockIndex]: "Texte traduit en français" }
+    titleFr = ''
+  } = options;
+
   const stageRect = stageEl.getBoundingClientRect();
   const stageWidth = Math.max(280, Math.floor(stageRect.width));
   const stageHeight = Math.max(180, Math.floor(stageRect.height));
 
-  // Créer un conteneur de mesure invisible reproduisant exactement .reader-page
   const sandbox = document.createElement('div');
   sandbox.className = 'paginator-sandbox';
   sandbox.style.width = `${Math.min(stageWidth, 860)}px`;
   document.body.appendChild(sandbox);
 
   const computed = window.getComputedStyle(sandbox);
-  const padTop = parseFloat(computed.paddingTop) || 0;
   const padBottom = parseFloat(computed.paddingBottom) || 0;
   const lineHeightPx = parseFloat(computed.lineHeight) || 34;
 
-  // Marge de sécurité de 4px pour garantir qu'aucune hampe (g, y, p) ou soulignement N&B ne soit rogné
-  const maxHeight = Math.max(120, stageHeight - 4);
+  const maxHeight = Math.max(120, stageHeight - 6);
   const contentMaxBottomOffset = maxHeight - padBottom;
 
-  // Liste ordonnée des éléments à paginer (en-tête + blocs texte + carte fin d'article)
+  // Construction de la file des blocs selon le mode de langue (EN / Bilingue / FR)
   const queue = [
     {
       type: 'article-header',
       title: article.title,
+      titleFr: titleFr || article.titleFr || '',
       source: article.source,
       author: article.author,
       createdAt: article.createdAt,
       wordCount: article.wordCount,
-      status: article.status
-    },
-    ...(article.blocks || []).map((b) => ({
-      type: b.type,
-      blockIndex: b.blockIndex,
-      tokens: b.tokens,
-      continuedBefore: false,
-      continuedAfter: false
-    })),
-    {
-      type: 'end-card',
-      annotationCount
+      status: article.status,
+      langMode
     }
   ];
+
+  for (const b of (article.blocks || [])) {
+    const frText = translationsFr[b.blockIndex] || '';
+    const { first, last } = getBlockWordRange(b);
+
+    if (langMode === 'fr' && frText) {
+      queue.push({
+        type: 'fr-block',
+        blockIndex: b.blockIndex,
+        originalType: b.type,
+        tokens: tokenizePlainFrench(frText),
+        isFrOnly: true,
+        anchorStartWordIndex: first,
+        anchorEndWordIndex: last,
+        continuedBefore: false,
+        continuedAfter: false
+      });
+    } else {
+      const hasFrFollowing = langMode === 'bilingual' && Boolean(frText);
+      queue.push({
+        type: b.type,
+        blockIndex: b.blockIndex,
+        tokens: b.tokens,
+        hasFrFollowing,
+        continuedBefore: false,
+        continuedAfter: false
+      });
+      if (hasFrFollowing) {
+        queue.push({
+          type: 'fr-block',
+          blockIndex: b.blockIndex,
+          originalType: b.type,
+          tokens: tokenizePlainFrench(frText),
+          isFrOnly: false,
+          anchorStartWordIndex: first,
+          anchorEndWordIndex: last,
+          continuedBefore: false,
+          continuedAfter: false
+        });
+      }
+    }
+  }
+
+  queue.push({
+    type: 'end-card',
+    annotationCount
+  });
 
   const pages = [];
   let currentItems = [];
@@ -223,7 +309,7 @@ export function paginateArticle(article, stageEl, annotationCount = 0) {
 
   let cursor = 0;
   let guardCounter = 0;
-  const MAX_ITERATIONS = 10000;
+  const MAX_ITERATIONS = 14000;
 
   while (cursor < queue.length && guardCounter < MAX_ITERATIONS) {
     guardCounter += 1;
@@ -234,7 +320,6 @@ export function paginateArticle(article, stageEl, annotationCount = 0) {
     const fitsCompletely = sandbox.scrollHeight <= maxHeight;
 
     if (fitsCompletely) {
-      // Éviter un sous-titre orphelin tout en bas de page sans au moins 2 lignes en dessous
       if (
         (item.type === 'h2' || item.type === 'h3') &&
         currentItems.length > 0 &&
@@ -250,33 +335,33 @@ export function paginateArticle(article, stageEl, annotationCount = 0) {
       continue;
     }
 
-    // L'élément déborde la hauteur autorisée
     const isSplittable =
       item.tokens &&
       item.tokens.length > 1 &&
-      (item.type === 'p' || item.type === 'blockquote' || item.type === 'li');
+      (item.type === 'p' || item.type === 'blockquote' || item.type === 'li' || item.type === 'fr-block');
 
     if (!isSplittable) {
       if (currentItems.length > 0) {
-        // Reporter l'élément entier sur la page suivante
         sandbox.removeChild(el);
         finalizePage();
         continue;
       }
-      // Seul élément sur une page vide (ex. titre très long) : on le garde pour éviter toute boucle
       currentItems.push(item);
       cursor += 1;
       finalizePage();
       continue;
     }
 
-    // Découpage précis ligne-à-ligne sur les grappes insécables (mot + ponctuation)
     const clusters = buildBreakableClusters(item.tokens);
     sandbox.removeChild(el);
 
-    // Mesurer avec des spans de cluster pour identifier instantanément la coupure exacte
     const probeEl = document.createElement(item.type === 'blockquote' ? 'blockquote' : 'p');
-    probeEl.className = `reader-block reader-block-${item.type} is-continued-after`;
+    if (item.type === 'fr-block') {
+      probeEl.className = `reader-block reader-block-fr reader-block-fr-${item.originalType || 'p'} is-continued-after`;
+      if (item.isFrOnly) probeEl.classList.add('is-fr-only');
+    } else {
+      probeEl.className = `reader-block reader-block-${item.type} is-continued-after`;
+    }
     if (item.continuedBefore) probeEl.classList.add('is-continued-before');
 
     const clusterSpans = clusters.map((cluster) => {
@@ -290,7 +375,6 @@ export function paginateArticle(article, stageEl, annotationCount = 0) {
     const sandboxTop = sandbox.getBoundingClientRect().top;
     const allowedBottom = sandboxTop + contentMaxBottomOffset;
 
-    // Trouver le dernier cluster non-espace dont le bas reste strictement sous allowedBottom
     let splitClusterCount = 0;
     for (let ci = 0; ci < clusterSpans.length; ci += 1) {
       if (clusters[ci].isSpace) continue;
@@ -304,20 +388,16 @@ export function paginateArticle(article, stageEl, annotationCount = 0) {
 
     sandbox.removeChild(probeEl);
 
-    // Aucune ligne de ce paragraphe ne tient sur la page actuelle
     if (splitClusterCount === 0) {
       if (currentItems.length > 0) {
         finalizePage();
         continue;
       }
-      // Page vide : forcer au moins la première grappe pour avancer coûte que coûte
       splitClusterCount = 1;
     }
 
-    // Vérification stricte de la hauteur réelle du fragment retenu (pas de dépassement subpixel)
     let headTokens = [];
     while (splitClusterCount > 0) {
-      // Retirer les espaces de fin de tête
       while (splitClusterCount > 0 && clusters[splitClusterCount - 1].isSpace) {
         splitClusterCount -= 1;
       }
@@ -349,7 +429,6 @@ export function paginateArticle(article, stageEl, annotationCount = 0) {
       headTokens = clusters[0].tokens;
     }
 
-    // Construire la suite du paragraphe (en sautant les espaces initiaux)
     let tailStart = splitClusterCount;
     while (tailStart < clusters.length && clusters[tailStart].isSpace) {
       tailStart += 1;
@@ -364,7 +443,6 @@ export function paginateArticle(article, stageEl, annotationCount = 0) {
     finalizePage();
 
     if (tailTokens.length > 0) {
-      // Remplacer l'élément courant par sa suite pour la page suivante
       queue[cursor] = {
         ...item,
         tokens: tailTokens,
@@ -379,7 +457,6 @@ export function paginateArticle(article, stageEl, annotationCount = 0) {
   finalizePage();
   document.body.removeChild(sandbox);
 
-  // Sécurité : au moins 1 page même sur article vide
   if (pages.length === 0) {
     pages.push({
       pageIndex: 0,
@@ -389,8 +466,6 @@ export function paginateArticle(article, stageEl, annotationCount = 0) {
     });
   }
 
-  // Note : padTop est utilisé implicitement par sandbox.scrollHeight
-  void padTop;
   return pages;
 }
 
